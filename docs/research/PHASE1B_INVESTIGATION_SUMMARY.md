@@ -1,6 +1,6 @@
 # Phase 1B investigation summary
 
-**Date:** 2026-12-23 · **Nature:** documentation/evidence only. No code, importer, calculations, thresholds, schemas, or config were created or changed. No existing source file, workbook, extracted CSV, or decision log was modified. Nothing was staged, committed, or pushed.
+**Date:** 2026-12-23 · **Nature:** documentation/evidence only. No code, importer, calculations, thresholds, schemas, or config were created or changed. No existing source file, workbook, extracted CSV, or decision log was modified. Phase 1B files were committed locally at user instruction (`f40fdd5`); Phase 1B.1 audit corrections are uncommitted; nothing pushed by the agent.
 
 ## Deliverables created (new files only, under `docs/research/` and `data/research/`)
 
@@ -13,12 +13,12 @@
 
 ## Findings
 
-**D-1 (statement basis): proposed `VERIFIED_STANDALONE`.** Of 140 item-years compared, 47 discriminate between bases and **all 47 match standalone**; 0 match consolidated; 93 are identical on both bases. Corroborated against audited NALCO annual reports FY2017–FY2026 (official nalcoindia.com PDFs), not Screener alone. The workbook PBT/PAT never include the consolidated-only "share of profit/(loss) of joint ventures" line. All discrepancies are explained (exceptional-item folding, excise presentation, FY2022 restatement, two Screener-CO display anomalies) — see D-1 doc §4.
+**D-1 (statement basis): proposed `VERIFIED_STANDALONE` — confirmed by independent Phase 1B.1 audit.** Of 140 item-years compared, 47 discriminate between bases and **all 47 match standalone**; 0 match consolidated; 93 are identical on both bases (independent recomputation: zero flips). 27 of the 47 are discriminated by the audited annual-report pair itself; 20 rest on Screener discrimination only (disclosed limitation). FY2017 consolidated (JV −₹0.81cr; PBT 963.91 vs standalone/workbook 964.72) was extracted by the audit, closing the earlier gap. Workbook PBT/PAT never include the consolidated-only JV line. Discrepancies: exceptional folding, excise, and FY2022 restatement verified; FY2022 Other Income (Δ₹33.33cr untraced) and FY2022 Sales downgraded to *explained but partially verified* — see audit §4 register and D-1 doc §4/§7.
 
 **D-6 (share-count reductions): both proposed `VERIFIED_BUYBACK`.**
 - FY2019 −67,311,386: NALCO completion-of-extinguishment letter to BSE/NSE dated 10 Dec 2018 (Regulation 11) + NSDL confirmation + audited AR2018-19 Note 17.1 reconciliation. Exact.
-- FY2021 −28,985,711: NALCO extinguishment letter Mar 2021 with pre/post reconciliation (186,56,17,498 → 183,66,31,787). Exact.
-No reduction was classified as a buyback without documentary evidence; none is applied to project data by Phase 1B.
+- FY2021 −28,985,711: NALCO extinguishment letter 18 Mar 2021 (Reg. 11; tendering 25 Feb–10 Mar 2021; NSDL Annexure-A) with pre/post reconciliation (186,56,17,498 → 183,66,31,787). Exact. Corrected post-buyback capital: **₹9,183,158,935 (₹918.32cr)** — Phase 1B transcription `₹91,83,15,935` dropped a digit; filing itself uses nonstandard grouping `91,83,158,935` with correct digits.
+No reduction was classified as a buyback without documentary evidence; none is applied to project data. Audit also corrected workbook rows: Equity Share Capital row **57** (not 64), face value row **72** (not 71); shares row 70 verified.
 
 ## Source register (accessed 2026-12-23)
 
@@ -50,4 +50,4 @@ Pre-research SHA-256 vs post-research (must be identical):
 
 ## Gate statement
 
-**Phase 2 has not begun and must not begin** until D-1 is formally resolved by user-approved decision-log update **and** the user explicitly authorises Phase 2. D-6 does not bypass this gate. Git state at end of Phase 1B: unchanged (`main` @ `83026a6`, remote `main` @ `3c1c35e`); Phase 1B files are untracked and uncommitted.
+**Phase 2 has not begun and must not begin** until D-1 is formally resolved by user-approved decision-log update **and** the user explicitly authorises Phase 2. D-6 does not bypass this gate. Git state: Phase 1B committed locally at `f40fdd5` ("docs: Phase 1B D-1/D-6 evidence investigation for National Aluminium", parent `83026a6`, exactly 4 files); Phase 1B.1 audit files/corrections uncommitted, nothing staged or pushed by the audit. Exact proposed Decision Log text: `PHASE1B1_PROPOSED_DECISION_UPDATES.md` (not applied).
