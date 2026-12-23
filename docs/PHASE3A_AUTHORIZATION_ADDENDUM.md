@@ -1,8 +1,10 @@
 # Phase 3a Authorization Addendum — VALUE (NSE Value Investing Analysis System)
 
-**Status:** PREPARED — AWAITING USER REVIEW. This addendum is a documentation/specification
+**Status:** CORRECTED — AWAITING FINAL USER APPROVAL. This addendum is a documentation/specification
 artifact only. It does **not** authorise implementation. Phase 3a begins only on separate
-explicit user approval of this addendum.
+explicit user approval of this addendum. Proposed decisions U-A (V1 k=12) and U-B (order-scoped
+`Total` aliases) are recorded in §11 as *proposed*, pending final user approval; they are not
+implementation authorization.
 **Date:** 2026-12-24 · **Scope decision:** Option A — Strict Annual-Only MVP (user-selected).
 **Companion documents:** `docs/METRIC_DICTIONARY.md` (MD-VALUE v1.2, FROZEN — unmodified by
 this addendum), `docs/DECISION_LOG.md` (unmodified by this addendum).
@@ -74,8 +76,18 @@ All rules below are deterministic. Anything not covered here must stop with an e
 - The `Quarters` heading block (if present) is **skipped entirely** in Phase 3a (Option A).
   Its presence/absence never affects annual import.
 - Period columns are discovered from the `Report Date` row inside the `PROFIT & LOSS` block:
-  every non-empty cell to the right of the label is one annual period. Excel serial dates are
-  converted to calendar dates (serial 42825 = 2017-03-31 in the reference workbook).
+  every non-empty cell to the right of the label is one candidate annual period. Excel serial
+  dates are converted to calendar dates (serial 42825 = 2017-03-31 in the reference workbook).
+  **Annual period validation (binding):** a valid Phase 3a annual period-end is a **31 March**
+  date (month = 03, day = 31). Any other period-end (e.g. 30 June, 30 September, 31 December,
+  or 31 March of a non-consecutive sequence) is **not** a valid annual period in Phase 3a: it
+  must not be silently accepted, relabelled, or coerced into an annual period. → whole dataset
+  version rejected with `UNSUPPORTED_YEAR_END` (never patched, never skipped silently).
+  Additionally, periods within one dataset must be **strictly consecutive annual March
+  year-ends with no gaps and no duplicates** (each successive period exactly one year after
+  the previous); a gap, duplicate, or out-of-order date ⇒ `PERIOD_STRUCTURE_MISMATCH`.
+  (Consecutiveness is required because growth/CAGR/average calculations assume adjacent years;
+  dictionary §3.9/§4–§5.)
   `BALANCE SHEET` and `CASH FLOW:` blocks must expose a `Report Date` row whose dates, by
   column position, equal the P&L dates column-for-column. **Mismatch ⇒ whole dataset version
   rejected** with `PERIOD_STRUCTURE_MISMATCH` (structural inconsistency is never patched by
@@ -110,10 +122,10 @@ Note on the two `Total` rows (workbook rows 61 and 66): both normalise to `total
 BALANCE SHEET block they are disambiguated **by documented order** (first = liabilities side,
 second = assets side), assigned only if the expected predecessor labels (`other liabilities`,
 `other assets`) are present in that order. If the order/predecessors cannot be established,
-both totals are treated as ambiguous-missing per §3.4 — never guessed. **This order-based alias
-is flagged `USER DECISION REQUIRED`-confirm in §11** (it is the only positional rule in Phase 3a,
-forced by the source format; the alternative — treating both totals as missing — would make V3
-permanently NOT_EVALUABLE on the reference workbook).
+both totals are treated as ambiguous-missing per §3.4 — never guessed. **Proposed decision U-B
+(§11, pending final user approval):** adopt this order-scoped alias. It is the only positional
+rule in Phase 3a, forced by the source format; the alternative — treating both totals as missing —
+would make V3 permanently NOT_EVALUABLE on the reference workbook.
 
 `Face Value` in the META block is **not** the V5 input; V5 uses `Face value` inside the
 BALANCE SHEET block (scope-restricted lookup). META values are recorded in the import log only.
@@ -127,9 +139,28 @@ BALANCE SHEET block (scope-restricted lookup). META values are recorded in the i
 | Numeric non-zero | `Decimal` parsed from the cell's stored decimal string at full precision | — |
 | Text (incl. numeric-looking text), boolean, error value, or formula without cached value | `TYPE_ERROR` sentinel — stored raw for audit, **never parsed, never coerced** | Treated as missing for calculation + dataset-level warning `NON_NUMERIC_VALUE` recorded against that (period, concept) |
 
-Formula cells in the Data Sheet: use the cached value **only if present**, record the formula
-text in the import log, never evaluate formulas. (In the reference workbook every required
-field is a stored constant; the META `Number of shares` formula cell is out of scope.)
+**Formula cells (binding — the importer must NEVER evaluate formulas):**
+- Detection/inspection is purely syntactic on the stored cell: a cell is a formula cell iff it
+  carries a formula element (in XLSX XML, an `<f>` element; equivalently, a reader exposing a
+  distinct `value` vs `formula`/`data_type == 'f'` distinction). The importer reads and stores
+  **both** fields separately when present: (a) the raw **formula text** exactly as stored, and
+  (b) the **cached value** exactly as stored alongside it. It must never compute, re-evaluate,
+  or "recalculate" a formula — with openpyxl this means `load_workbook(..., data_only=True)`
+  semantics (or reading the cached `<v>` directly from XML): the formula string is taken from a
+  non-`data_only` pass / the `<f>` element, the cached value from the `data_only` pass / `<v>`.
+- **Cached value present and numeric:** use that cached `Decimal` as the observation value
+  (same rules as a stored constant); record the formula text in the import log/
+  observation provenance (`source_formula`) for audit.
+- **Cached value missing** (formula cell with no `<v>`/no cached result — e.g. a file written
+  by a generator that never calculated it): representation is **`None` (missing) with reason
+  `FORMULA_WITHOUT_CACHED_VALUE`**, *not* zero and *not* a `TYPE_ERROR`. The concept is treated
+  as missing for that period (dependents `INSUFFICIENT_DATA`/`NOT_EVALUABLE` per §3.4), the
+  formula text is logged, and a dataset warning `FORMULA_WITHOUT_CACHED_VALUE` is recorded
+  against that (period, concept). The value must never be derived by evaluating the formula.
+- **Cached value present but non-numeric** (text/error cached result): `TYPE_ERROR` per the
+  table above; formula text still logged.
+- (In the reference workbook every required field is a stored constant; the META
+  `Number of shares` formula cell is out of scope and is only logged if encountered.)
 
 ### 3.4 Missing, renamed, ambiguous or duplicated labels
 
@@ -167,10 +198,11 @@ a new dataset version (§6), which is the only legitimate way values change.
   basis from company name, file name, Screener behaviour, or figure-matching.
 - Asserting `VERIFIED` with an empty `evidence_reference` is invalid input ⇒ recorded as
   `UNVERIFIED` + dataset warning `BASIS_ASSERTION_DOWNGRADED` (fail-safe, never fail-silent).
-- **Workbooks-specific pre-registered assertion (the only one):** NATIONAL ALUMINIUM COMPANY
-  LTD, workbook SHA-256 `2691ce5c…38922` ⇒ `STANDALONE` / `VERIFIED` /
-  evidence `docs/research/D1_STATEMENT_BASIS_INVESTIGATION.md`, scope `FY2017–FY2016 annual`
-  (read: scope string `FY2017–FY2026 annual`). This assertion is keyed to that exact file hash;
+- **Workbook-specific pre-registered assertion (the only one):** NATIONAL ALUMINIUM COMPANY
+  LTD, workbook SHA-256
+  `2691ce5ccc4c7d0885a388c78c6d9e623dda8cf96760512933c7b748ea538922` ⇒ `STANDALONE` / `VERIFIED` /
+  evidence `docs/research/D1_STATEMENT_BASIS_INVESTIGATION.md`, scope `FY2017–FY2026 annual`
+  (annual periods ending 31 March 2017 through 31 March 2026). This assertion is keyed to that exact file hash;
   any other file — even the same company — requires a fresh explicit assertion.
 - Mixing prevention: every calculation takes inputs from **exactly one** `dataset_version`;
   the API does not accept values from two versions. Every result copies the dataset's four
@@ -208,12 +240,24 @@ always computed in decimal at full precision before any comparison.
 | V4 | (OCF + Investing CF + Financing CF) − Net Cash Flow | ₹ cr | 3 components + net = **4** | ₹0.01 cr | **4** | **₹0.02 cr** |
 | V5 | (No. of Equity Shares × Face value) − (Equity Share Capital × 10⁷) | **₹** (both sides converted) | Equity Share Capital only = **1** (share count and ₹5 face value are exact integers in this format) | ₹100,000 (= ₹0.01 cr × 10⁷) | **1** | **₹50,000** |
 
+**Smallest representable residual increments** (derived — see §5 boundary tests): for V1–V4 every
+participating stored value is a multiple of ₹0.01 cr (verified: reference-workbook monetary cells
+are uniformly stored to 2dp in ₹ cr) and every identity coefficient is ±1, so any achievable
+`diff` is a multiple of **₹0.01 cr** — the smallest positive increment `s = ₹0.01 cr` (= u), regardless
+of bound size. For V5, share counts are integers and face value is ₹5, so `No. of Equity Shares ×
+Face value` can move in steps of ₹5; `Equity Share Capital × 10⁷` moves in steps of ₹100,000. Their
+difference can therefore achieve increments of **₹5** (`s = ₹5`) in principle — *not* ₹100,000
+(u of the rounded input). E.g. perturbing the share count by 1 share moves diff by ₹5. (Whether the
+reference workbook's stored share counts happen to land on coarser residues — +₹44,420, −₹12,510,
+−₹41,065 — is a property of that file, not of the identity's representable increments.)
+
 **Why V1's k = 12 (not 5):** Operating Profit is not a stored, rounded number — the dictionary
 §6.C derivation computes it from 8 stored values. Each carries up to u/2 rounding error, and
 those errors propagate into the derived value. Counting it as 1 would understate the possible
 accumulated rounding by more than half and could false-flag MISMATCH on a correctly assembled
-future workbook. k = 12 is the honest count under §10.4.4's own definition. *(Flagged for
-confirmation in §11 — it is derived, not invented, but the user owns the final number.)*
+future workbook. k = 12 is the honest count under §10.4.4's own definition. *(Proposed decision
+U-A in §11 — derived, not invented; recorded as proposed pending final user approval, not as
+implementation authorization.)*
 
 **Why these bounds cannot hide a material error:** the largest bound is ₹0.06 cr (V1) against
 identity magnitudes of ₹10³–10⁴ cr — roughly 0.001% or less. A genuine misstatement, swapped
@@ -233,11 +277,34 @@ worst sub-verdict, and dependent-metric consequences follow §10.4.5–7):
 | NOT_EVALUABLE | any participating input missing / TYPE_ERROR / ambiguous (§3.3–3.4) |
 
 **Boundary tests (mandatory in the acceptance suite, synthetic fixtures):** for each bound B
-above, construct diffs `0` (PASS), `B/2` (ROUNDING), `B` exactly (ROUNDING — bound is inclusive),
-`B + u` (MISMATCH — smallest step above bound; for V5: ₹50,000 ⇒ ROUNDING, ₹150,000 ⇒ MISMATCH
-since u = ₹100,000), and one missing-input case (NOT_EVALUABLE). Reference-workbook regression:
-V1–V4 diffs are exactly 0.00 in all 10 years (independently confirmed); V5 residues are
-+₹44,420 (FY17–18), −₹12,510 (FY19–20), −₹41,065 (FY21–26) — all ROUNDING, none MISMATCH.
+with smallest representable positive increment `s` (derived above: `s = ₹0.01 cr` for V1–V4,
+`s = ₹5` for V5), construct diffs `0` (PASS), a positive value `≤ B` (ROUNDING — use `B` itself
+when `B` is representable, which holds for all five checks: V1 ₹0.06, V2 ₹0.015 — note ₹0.015 is
+*not* a multiple of ₹0.01, so for V2 use ₹0.01 ⇒ ROUNDING as the largest representable value
+≤ B; V3a/b ₹0.025 likewise use ₹0.02; V3c ₹0.01; V4 ₹0.02; V5 ₹50,000), the **smallest
+representable value strictly above B** (MISMATCH), and one missing-input case (NOT_EVALUABLE).
+The smallest-above-B values are **not** uniformly `B + u`:
+
+| Check | B | s | Largest representable ≤ B (ROUNDING) | Smallest representable > B (MISMATCH) |
+|---|---|---|---|---|
+| V1 | ₹0.06 cr | ₹0.01 cr | ₹0.06 cr (= B, inclusive) | ₹0.07 cr (B + s) |
+| V2 | ₹0.015 cr | ₹0.01 cr | ₹0.01 cr | ₹0.02 cr |
+| V3a | ₹0.025 cr | ₹0.01 cr | ₹0.02 cr | ₹0.03 cr |
+| V3b | ₹0.025 cr | ₹0.01 cr | ₹0.02 cr | ₹0.03 cr |
+| V3c | ₹0.01 cr | ₹0.01 cr | ₹0.01 cr (= B, inclusive) | ₹0.02 cr (B + s) |
+| V4 | ₹0.02 cr | ₹0.01 cr | ₹0.02 cr (= B, inclusive) | ₹0.03 cr (B + s) |
+| V5 | ₹50,000 | ₹5 | ₹50,000 (= B, inclusive; e.g. share count perturbed so residue = 50,000) | ₹50,005 (B + s) |
+
+Note the correction this makes to naive `B + u` reasoning: for V2/V3a/V3b the bound itself is not
+representable from 2dp source values (multiples of ₹0.01 cr), so "B exactly" cannot be constructed
+from real-shaped inputs — the test uses the nearest representable values on each side instead.
+For V5, `B + u = ₹150,000` would be a valid MISMATCH example but **not** the smallest: because the
+share-count side moves in ₹5 steps, ₹50,005 is the smallest representable above-bound residue.
+Fixture construction is by perturbing a single stored component by the stated amount (never by
+writing a bare diff), so each fixture remains a physically possible workbook.
+Reference-workbook regression: V1–V4 diffs are exactly 0.00 in all 10 years (independently
+confirmed); V5 residues are +₹44,420 (FY17–18), −₹12,510 (FY19–20), −₹41,065 (FY21–26) — all
+ROUNDING, none MISMATCH.
 
 ## 6. F-6 rulings — local SQLite storage design (no database yet)
 
@@ -305,7 +372,7 @@ structure in §9. Fixture = real NALCO workbook / CSV values unless marked *synt
 | 15.1 #24–28 | §9 conversion windows/sign rules | 1.107× / 0.588× / −2.522× / 1.126× / 1.190× | `metrics/cashflow` | real |
 | 15.2 T-PDA4-1 | PDA-4 exact averages | AvgCE 11679.275 / 10363.595 / 20075.045 used internally | `metrics/roce` | real |
 | 15.2 T-PDA4-2 | Display rounding | 8.814958…% ⇒ 8.81% | `core/money` | real |
-| 15.2 T-PDA4-3 | V5 ₹ conversion | +44,420 ≤ 50,000 ⇒ ROUNDING, never MISMATCH | `recon/v5` | real + *synthetic* (₹150,000 ⇒ MISMATCH) |
+| 15.2 T-PDA4-3 | V5 ₹ conversion | +44,420 ≤ 50,000 ⇒ ROUNDING, never MISMATCH | `recon/v5` | real + *synthetic* (₹50,000 ⇒ ROUNDING; ₹50,005 ⇒ MISMATCH per §5) |
 | 15.2 T-PDA4-4 | V1–V4 units/bounds | diffs 0.00 ⇒ PASS; boundary fixtures per §5 | `recon/*` | real + *synthetic* |
 | 15.3 T-PDA5-A1 | PDA-5A negative Borrowings | −0.1000×, `VALID_WITH_WARNING`, input shown | `metrics/leverage` | *synthetic* (Borrowings −10, Equity 100) |
 | 15.3 T-PDA5-A2 | PDA-5A negative Sales | −150.00%, abs change shown, `VALID_WITH_WARNING` | `metrics/growth` | *synthetic* (−50 vs prior 100) |
@@ -325,10 +392,10 @@ Python concepts are named so you know what to learn *before* writing that step.
 |---|---|---|---|---|
 | 0 | Project skeleton: folder `src/value_analyser/`, venv, `requirements.txt` (only `openpyxl`, `pytest`) | venv, pip, modules/packages | Empty package; `python -m value_analyser` prints version | Runs; no other deps |
 | 1 | `core/money.py`: parse cell→`Decimal`; display-round (HALF_UP); exact-average helper | `decimal` module, quantize, why float is banned | Money helpers | 4550.50−836.59 = 3713.91 exactly; T-PDA4-2 passes |
-| 2 | `importer/workbook_reader.py`: open `.xlsx` read-only; dump Data Sheet labels/values/dates to JSON | openpyxl read modes, dicts, file/hashlib SHA-256 | Raw dump of reference workbook | Dump matches CSVs cell-for-cell; workbook hash = `2691ce5c…38922` |
+| 2 | `importer/workbook_reader.py`: open `.xlsx` read-only (`data_only` cached values + separate formula-text pass, never evaluate — §3.3); dump Data Sheet labels/values/dates to JSON | openpyxl read modes, dicts, file/hashlib SHA-256 | Raw dump of reference workbook | Dump matches CSVs cell-for-cell; workbook hash = `2691ce5ccc4c7d0885a388c78c6d9e623dda8cf96760512933c7b748ea538922` |
 | 3 | `importer/labels.py`: §3.2 normalisation + alias table; block finder §3.1 | string methods, Unicode, exceptions | Concept extraction per block/period | Renamed/missing/duplicate-label fixtures behave per §3.4; `Total` alias resolves on reference file |
 | 4 | `importer/dataset.py`: dataset model, blank/zero/TYPE_ERROR handling (§3.3), duplicate-key check (§3.5), basis assertion (§3.6) | dataclasses, sets, enums | In-memory dataset version | T-PDA5-C1 passes; blank≠zero fixtures pass |
-| 5 | `recon/`: V5 first (units!), then V1–V4; result objects with bound/outcome/reason | functions returning objects, comparison logic | Reconciliation engine | §5 boundary fixtures + real-file regression (0.00 / ROUNDING residues) pass |
+| 5 | `recon/`: V5 first (units!), then V1–V4; result objects with bound/outcome/reason | functions returning objects, comparison logic | Reconciliation engine | §5 boundary fixtures (incl. smallest-above-bound values) + real-file regression (0.00 / ROUNDING residues) pass |
 | 6 | `metrics/` pure functions (one file per metric, §9 modules): inputs→(value, status, reasons, disclosures) | pure functions, edge-case tables, enums for statuses | Six metric calculators | §15.1 #1–28 pass verbatim |
 | 7 | `core/status.py`: PDA-5A/B rules incl. §7 caveat attachment | enums, dicts of disclosures | Status/disclosure layer | T-PDA5-A1…B2 pass |
 | 8 | `storage/sqlite_store.py`: schema §6, idempotent import, TEXT decimals | sqlite3 module, transactions, UNIQUE constraints | `value.db` creation + save/load | Re-import same file = same version id; duplicate insert impossible |
@@ -362,8 +429,8 @@ be "fixed" by editing the frozen file (that would break the PDA-2 hash).
 
 | # | Item | Status |
 |---|---|---|
-| U-A | V1 k = 12 (derived Operating Profit counted by its 8 components). Derived from §10.4.4's definition, but it is the one tolerance number the frozen text does not state outright. | **`USER DECISION REQUIRED`** — confirm k=12, or direct k=5 (derived OP counted as 1). Either is implementable; k=5 risks false MISMATCH on future workbooks. |
-| U-B | Order-scoped alias for the two BALANCE SHEET `Total` rows (§3.2). Alternative: both totals missing ⇒ V3 permanently NOT_EVALUABLE on this format. | **`USER DECISION REQUIRED`** — confirm order-scoped aliasing, or direct the alternative. |
+| U-A | V1 k = 12 (derived Operating Profit counted by its 8 components). Derived from §10.4.4's definition, but it is the one tolerance number the frozen text does not state outright. | **PROPOSED DECISION — pending final user approval:** adopt **k=12** (recommended). Alternative k=5 (derived OP counted as 1) risks false MISMATCH on future workbooks; direct it explicitly if preferred. Recording here is *not* implementation authorization. |
+| U-B | Order-scoped alias for the two BALANCE SHEET `Total` rows (§3.2). Alternative: both totals missing ⇒ V3 permanently NOT_EVALUABLE on this format. | **PROPOSED DECISION — pending final user approval:** adopt the **order-scoped alias** (recommended). Direct the alternative (both totals missing) explicitly if preferred. Recording here is *not* implementation authorization. |
 | U-C | None further known. All other F-2/F-3/F-6/F-8 items are fully specified above; no value in §5 was guessed — every k is counted from the identity's stored components (§5), and u values come from PDA-4 / the workbook's uniform 2dp ₹cr storage (verified: 0 of 280 monetary cells exceed 2dp). | — |
 
 ## 12. Exact proposed authorization statement (for user review)
@@ -381,4 +448,8 @@ be "fixed" by editing the frozen file (that would break the PDA-2 hash).
 
 ---
 
-*End of addendum. Prepared 2026-12-24. Awaiting user review and separate explicit authorisation.*
+*End of addendum. Prepared 2026-12-24; corrected 2026-12-23 (final correction review: complete
+workbook hash, FY2017–FY2026 scope wording, §5 representable-increment boundary tests, §3.1 annual
+31-March period validation, §3.3 formula-cell inspection rules, U-A/U-B recorded as proposed
+decisions). Awaiting final user approval and separate explicit authorisation. Phase 3a remains
+UNAUTHORISED.*
