@@ -78,14 +78,17 @@ All rules below are deterministic. Anything not covered here must stop with an e
 - Period columns are discovered from the `Report Date` row inside the `PROFIT & LOSS` block:
   every non-empty cell to the right of the label is one candidate annual period. Excel serial
   dates are converted to calendar dates (serial 42825 = 2017-03-31 in the reference workbook).
-  **Annual period validation (binding):** a valid Phase 3a annual period-end is a **31 March**
-  date (month = 03, day = 31). Any other period-end (e.g. 30 June, 30 September, 31 December,
-  or 31 March of a non-consecutive sequence) is **not** a valid annual period in Phase 3a: it
-  must not be silently accepted, relabelled, or coerced into an annual period. → whole dataset
-  version rejected with `UNSUPPORTED_YEAR_END` (never patched, never skipped silently).
-  Additionally, periods within one dataset must be **strictly consecutive annual March
-  year-ends with no gaps and no duplicates** (each successive period exactly one year after
-  the previous); a gap, duplicate, or out-of-order date ⇒ `PERIOD_STRUCTURE_MISMATCH`.
+  **Annual period validation (binding — two separate stages; failure at either stage rejects
+  the entire dataset version; never skip, repair, relabel or coerce invalid dates):**
+  - **Stage 1 — year-end form:** every period-end must be a **31 March** date (month = 03,
+    day = 31). Any period-end that is not 31 March (e.g. 30 June, 30 September, 31 December)
+    ⇒ whole dataset version rejected with `UNSUPPORTED_YEAR_END`. It must not be silently
+    accepted as a valid annual period.
+  - **Stage 2 — sequence structure:** the (all-31-March) period-ends must form a **strictly
+    consecutive, correctly ordered annual sequence with no gaps and no duplicates** (each
+    successive period exactly one year after the previous, in chronological order). A gap in
+    the March year-ends, a duplicate March year-end, or March year-ends out of chronological
+    order ⇒ whole dataset version rejected with `PERIOD_STRUCTURE_MISMATCH`.
   (Consecutiveness is required because growth/CAGR/average calculations assume adjacent years;
   dictionary §3.9/§4–§5.)
   `BALANCE SHEET` and `CASH FLOW:` blocks must expose a `Report Date` row whose dates, by
@@ -137,7 +140,16 @@ BALANCE SHEET block (scope-restricted lookup). META values are recorded in the i
 | Empty cell | `None` (missing) | Field absent; dependent metrics `INSUFFICIENT_DATA`/`NOT_EVALUABLE` per dictionary. **Never 0.** |
 | Numeric `0` (incl. `0.0`, `-0`) | `Decimal("0")` — a real observed zero | Shown as a real zero where the dictionary distinguishes it (e.g. Borrowings = 0 ⇒ ratio 0.0000 is real, §8.E) |
 | Numeric non-zero | `Decimal` parsed from the cell's stored decimal string at full precision | — |
-| Text (incl. numeric-looking text), boolean, error value, or formula without cached value | `TYPE_ERROR` sentinel — stored raw for audit, **never parsed, never coerced** | Treated as missing for calculation + dataset-level warning `NON_NUMERIC_VALUE` recorded against that (period, concept) |
+| Text (incl. numeric-looking text) or boolean | `TYPE_ERROR` sentinel — stored raw for audit, **never parsed, never coerced** | Treated as missing for calculation + dataset-level warning `NON_NUMERIC_VALUE` recorded against that (period, concept) |
+| Error value (stored constant cell) | `TYPE_ERROR` sentinel — stored raw for audit, **never parsed, never coerced** | As above |
+| Formula cell — cached value present and numeric | Cached `Decimal` used as the observation value (same rules as a stored constant); formula text recorded as provenance | See formula-cell rules below |
+| Formula cell — cached value missing | `None` (missing) with reason `FORMULA_WITHOUT_CACHED_VALUE` — **not** zero, **not** `TYPE_ERROR`; formula text logged | Concept missing for that period (dependents `INSUFFICIENT_DATA`/`NOT_EVALUABLE` per §3.4) + dataset warning `FORMULA_WITHOUT_CACHED_VALUE` |
+| Formula cell — cached value present but non-numeric (text/error) | `TYPE_ERROR` sentinel — stored raw for audit, **never parsed, never coerced**; formula text logged | Treated as missing for calculation + warning `NON_NUMERIC_VALUE` |
+
+Missing (blank, or formula without cached value) and invalid (`TYPE_ERROR`) are **distinct**
+representations throughout: missing means "no value was supplied"; `TYPE_ERROR` means "a
+non-numeric value was supplied." They must never be conflated, and neither is ever 0.
+Formulas are never evaluated or recalculated (see detailed rules below).
 
 **Formula cells (binding — the importer must NEVER evaluate formulas):**
 - Detection/inspection is purely syntactic on the stored cell: a cell is a formula cell iff it
@@ -451,5 +463,7 @@ be "fixed" by editing the frozen file (that would break the PDA-2 hash).
 *End of addendum. Prepared 2026-12-24; corrected 2026-12-23 (final correction review: complete
 workbook hash, FY2017–FY2026 scope wording, §5 representable-increment boundary tests, §3.1 annual
 31-March period validation, §3.3 formula-cell inspection rules, U-A/U-B recorded as proposed
-decisions). Awaiting final user approval and separate explicit authorisation. Phase 3a remains
-UNAUTHORISED.*
+decisions); final consistency corrections (§3.1 two-stage annual-period error classification —
+`UNSUPPORTED_YEAR_END` vs `PERIOD_STRUCTURE_MISMATCH`; §3.3 cell-value table aligned with
+formula-cell rules — formula without cached value is missing, not `TYPE_ERROR`). Awaiting final
+user approval and separate explicit authorisation. Phase 3a remains UNAUTHORISED.*
