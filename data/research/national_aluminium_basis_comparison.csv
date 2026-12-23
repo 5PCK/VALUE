@@ -1,0 +1,141 @@
+fy,item,workbook_cr,screener_sa_cr,screener_co_cr,ar_sa_cr,ar_co_cr,diff_wb_minus_sa_screener,diff_wb_minus_co_screener,diff_wb_minus_ar_sa,diff_wb_minus_ar_co,verdict,ar_sa_source,ar_co_source
+2017,Sales,7543.04,7543,7543,8050.02,,0.04,0.04,-506.98,,IDENTICAL_BASES,AR2016-17 PDF p101 P&L gross incl excise,not extracted / not separately stated
+2018,Sales,9509.45,9509,9509,9618.31,,0.45,0.45,-108.86,,IDENTICAL_BASES,AR2018-19 PDF p151 gross; net 9509.45 after excise 108.86,not extracted / not separately stated
+2019,Sales,11499.3,11499,11499,,11499.3,0.32,0.32,,0.00,IDENTICAL_BASES,not extracted / not separately stated,AR2019-20 PDF p215
+2020,Sales,8471.84,8472,8472,,,-0.16,-0.16,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2021,Sales,8955.79,8956,8956,,,-0.21,-0.21,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2022,Sales,14214.6,14215,14181,14180.8,14180.8,-0.42,33.58,33.77,33.77,STANDALONE,AR2021-22 P&L face; note incl scrap 14214.58,AR2021-22 consolidated P&L face
+2023,Sales,14256.9,14257,14257,14254.9,14254.9,-0.15,-0.15,1.99,1.99,IDENTICAL_BASES,AR2022-23 revenue note,AR2022-23 PDF p199
+2024,Sales,13149.1,13149,13149,13149.1,,0.15,0.15,0.00,,IDENTICAL_BASES,AR2023-24 PDF p147,not extracted / not separately stated
+2025,Sales,16787.6,16788,16788,16787.6,,-0.37,-0.37,0.00,,IDENTICAL_BASES,AR2024-25 P&L,not extracted / not separately stated
+2026,Sales,17843,17843,17843,17843,,0.05,0.05,0.00,,IDENTICAL_BASES,AR2025-26 P&L,not extracted / not separately stated
+2017,Other Income,368.12,368,368,408.27,,0.12,0.12,-40.15,,IDENTICAL_BASES,AR2016-17 PDF p101,not extracted / not separately stated
+2018,Other Income,1123.73,1124,1124,299.65,,-0.27,-0.27,824.08,,IDENTICAL_BASES,AR2018-19 PDF p151; exceptional credit 824.08 below,not extracted / not separately stated
+2019,Other Income,325.87,326,327,,325.87,-0.13,-1.13,,0.00,IDENTICAL_BASES,not extracted / not separately stated,AR2019-20 PDF p215
+2020,Other Income,272.58,273,273,,,-0.42,-0.42,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2021,Other Income,146.6,147,147,,,-0.40,-0.40,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2022,Other Income,264.09,264,298,297.42,297.42,0.09,-33.91,-33.33,-33.33,STANDALONE,AR2021-22 P&L,AR2021-22 consolidated P&L
+2023,Other Income,233.64,234,234,235.63,235.63,-0.36,-0.36,-1.99,-1.99,IDENTICAL_BASES,AR2022-23 other income note,AR2022-23 PDF p199
+2024,Other Income,677.52,678,678,250.71,,-0.48,-0.48,426.81,,IDENTICAL_BASES,AR2023-24 PDF p147; exceptional credit 426.81 separate,not extracted / not separately stated
+2025,Other Income,357.01,357,357,357.01,,0.01,0.01,0.00,,IDENTICAL_BASES,AR2024-25 P&L,not extracted / not separately stated
+2026,Other Income,665.83,666,666,665.83,,-0.17,-0.17,0.00,,IDENTICAL_BASES,AR2025-26 P&L,not extracted / not separately stated
+2017,Depreciation,480.36,480,480,,,0.36,0.36,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2018,Depreciation,480.4,480,480,,,0.40,0.40,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2019,Depreciation,476.1,476,476,,,0.10,0.10,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2020,Depreciation,529.83,530,530,,,-0.17,-0.17,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2021,Depreciation,605.82,606,606,,,-0.18,-0.18,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2022,Depreciation,836.59,837,837,,,-0.41,-0.41,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2023,Depreciation,715.8,716,716,,,-0.20,-0.20,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2024,Depreciation,749.65,750,750,,,-0.35,-0.35,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2025,Depreciation,727.58,728,728,,,-0.42,-0.42,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2026,Depreciation,745.36,745,745,,,0.36,0.36,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2017,Interest,2.69,3,3,,,-0.31,-0.31,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2018,Interest,1.95,2,2,,,-0.05,-0.05,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2019,Interest,2.38,2,2,,,0.38,0.38,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2020,Interest,5.74,6,6,,,-0.26,-0.26,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2021,Interest,7.08,7,7,,,0.08,0.08,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2022,Interest,23.13,23,23,,,0.13,0.13,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2023,Interest,12.92,13,13,,,-0.08,-0.08,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2024,Interest,17.21,17,17,,,0.21,0.21,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2025,Interest,58.97,59,59,,,-0.03,-0.03,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2026,Interest,99.8,100,100,,,-0.20,-0.20,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2017,Profit before tax,964.72,965,964,964.72,,-0.28,0.72,0.00,,STANDALONE,AR2016-17 PDF p101 P&L,not extracted / not separately stated
+2018,Profit before tax,2038.83,2039,2039,2038.83,,-0.17,-0.17,0.00,,IDENTICAL_BASES,AR2018-19 PDF p151 P&L,not extracted / not separately stated
+2019,Profit before tax,2739.92,2740,2741,2739.92,2741.21,-0.08,-1.08,0.00,-1.29,STANDALONE,AR2019-20 PDF p153 P&L,AR2019-20 PDF p215 P&L incl JV share +1.29
+2020,Profit before tax,226.24,226,224,226.24,224.24,0.24,2.24,0.00,2.00,STANDALONE,AR2019-20 PDF p153 P&L,AR2019-20 PDF p215 incl JV share -2.00
+2021,Profit before tax,1316.52,1317,1316,1316.52,1316.4,-0.48,0.52,0.00,0.12,IDENTICAL_BASES,AR2020-21 PDF p139 P&L,AR2020-21 PDF p197 incl JV share -0.12
+2022,Profit before tax,3954.87,3955,3954,3954.87,3954.31,-0.13,0.87,0.00,0.56,IDENTICAL_BASES,AR2021-22 P&L,AR2021-22 consolidated P&L incl JV share -0.56
+2023,Profit before tax,1954.99,1955,1845,1954.99,1845.16,-0.01,109.99,0.00,109.83,STANDALONE,AR2022-23 segment note PDF p180,AR2022-23 PDF p199 incl JV share -109.83
+2024,Profit before tax,2783.57,2784,2712,2783.57,2712.08,-0.43,71.57,0.00,71.49,STANDALONE,AR2023-24 PDF p147 P&L,AR2023-24 consolidated P&L incl JV share -71.49
+2025,Profit before tax,7135.1,7135,7078,7135.1,7078.37,0.10,57.10,0.00,56.73,STANDALONE,AR2024-25 P&L,AR2024-25 consolidated P&L incl JV share -56.73
+2026,Profit before tax,7767.45,7767,7749,7767.45,7748.7,0.45,18.45,0.00,18.75,STANDALONE,AR2025-26 P&L,AR2025-26 consolidated P&L incl JV share -18.75
+2017,Net profit,668.53,669,668,668.53,,-0.47,0.53,0.00,,IDENTICAL_BASES,AR2016-17 PDF p101 P&L,not extracted / not separately stated
+2018,Net profit,1342.41,1342,1342,1342.41,,0.41,0.41,0.00,,IDENTICAL_BASES,AR2018-19 PDF p151,not extracted / not separately stated
+2019,Net profit,1732.4,1732,1734,1732.4,1733.69,0.40,-1.60,0.00,-1.29,STANDALONE,AR2019-20 PDF p153,AR2019-20 PDF p215
+2020,Net profit,138.23,138,136,138.23,136.23,0.23,2.23,0.00,2.00,STANDALONE,AR2019-20 PDF p153,AR2019-20 PDF p215
+2021,Net profit,1299.53,1300,1299,1299.53,1299.41,-0.47,0.53,0.00,0.12,IDENTICAL_BASES,AR2020-21 PDF p139,AR2020-21 PDF p197
+2022,Net profit,2951.97,2952,2951,2951.97,2951.41,-0.03,0.97,0.00,0.56,IDENTICAL_BASES,AR2021-22 P&L,AR2021-22 consolidated P&L
+2023,Net profit,1544.49,1544,1435,1544.49,1434.66,0.49,109.49,0.00,109.83,STANDALONE,AR2023-24 P&L comparative,AR2022-23 PDF p199
+2024,Net profit,2059.95,2060,1988,2059.95,1988.46,-0.05,71.95,0.00,71.49,STANDALONE,AR2023-24 PDF p147,AR2023-24 consolidated P&L
+2025,Net profit,5324.67,5325,5268,5324.67,5267.94,-0.33,56.67,0.00,56.73,STANDALONE,AR2024-25 P&L,AR2024-25 consolidated P&L
+2026,Net profit,5815.76,5816,5797,5815.76,5797.01,-0.24,18.76,0.00,18.75,STANDALONE,AR2025-26 P&L,AR2025-26 consolidated P&L
+2017,Equity Share Capital,966.46,966,966,,,0.46,0.46,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2018,Equity Share Capital,966.46,966,966,,,0.46,0.46,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2019,Equity Share Capital,932.81,933,933,,,-0.19,-0.19,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2020,Equity Share Capital,932.81,933,933,,,-0.19,-0.19,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2021,Equity Share Capital,918.32,918,918,,,0.32,0.32,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2022,Equity Share Capital,918.32,918,918,,,0.32,0.32,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2023,Equity Share Capital,918.32,918,918,,,0.32,0.32,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2024,Equity Share Capital,918.32,918,918,,,0.32,0.32,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2025,Equity Share Capital,918.32,918,918,,,0.32,0.32,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2026,Equity Share Capital,918.32,918,918,,,0.32,0.32,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2017,Reserves,9239.33,9239,9239,,,0.33,0.33,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2018,Reserves,9538.35,9538,9537,,,0.35,1.35,,,STANDALONE,not extracted / not separately stated,not extracted / not separately stated
+2019,Reserves,9551.7,9552,9552,9551.7,9552.13,-0.30,-0.30,0.00,-0.43,IDENTICAL_BASES,AR2019-20 PDF p152 BS,AR2019-20 PDF p214 BS
+2020,Reserves,9055.26,9055,9054,9055.26,9053.69,0.26,1.26,0.00,1.57,STANDALONE,AR2019-20 PDF p152 BS,AR2019-20 PDF p214 BS
+2021,Reserves,9762.38,9762,9761,9762.38,9760.69,0.38,1.38,0.00,1.69,STANDALONE,AR2020-21 PDF p138 BS,AR2020-21 PDF p196 BS
+2022,Reserves,11636.3,11636,11634,11636.3,11634.1,0.32,2.32,0.00,2.25,STANDALONE,AR2021-22 PDF p136 BS,AR2021-22 consolidated BS
+2023,Reserves,12320.1,12320,12208,12320.1,12208,0.13,112.13,0.00,112.08,STANDALONE,AR2023-24 BS comparative,AR2022-23 PDF p198 BS
+2024,Reserves,13653.3,13653,13470,13653.3,13469.8,0.34,183.34,0.00,183.57,STANDALONE,AR2023-24 BS,AR2023-24 consolidated BS
+2025,Reserves,17127.4,17127,16887,17127.4,16887.1,0.44,240.44,0.00,240.32,STANDALONE,AR2024-25 BS,AR2024-25 consolidated BS
+2026,Reserves,20944.4,20944,20685,20944.4,,0.44,259.44,0.00,,STANDALONE,AR2025-26 PDF p192 BS,not extracted / not separately stated
+2017,Borrowings,51.09,51,51,,,0.09,0.09,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2018,Borrowings,44.99,45,45,,,-0.01,-0.01,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2019,Borrowings,66.79,67,67,,,-0.21,-0.21,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2020,Borrowings,12.31,12,12,,,0.31,0.31,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2021,Borrowings,46.11,46,102,,,0.11,-55.89,,,STANDALONE,not extracted / not separately stated,not extracted / not separately stated
+2022,Borrowings,77.1,77,77,,,0.10,0.10,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2023,Borrowings,104.61,105,105,,,-0.39,-0.39,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2024,Borrowings,96.38,96,96,,,0.38,0.38,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2025,Borrowings,181.74,182,182,,,-0.26,-0.26,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2026,Borrowings,59.83,60,60,,,-0.17,-0.17,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2017,Total (liabilities side),14501.6,14502,14501,,,-0.35,0.65,,,STANDALONE,not extracted / not separately stated,not extracted / not separately stated
+2018,Total (liabilities side),14613.8,14614,14613,,,-0.20,0.80,,,STANDALONE,not extracted / not separately stated,not extracted / not separately stated
+2019,Total (liabilities side),15147,15147,15147,15147,15147.4,-0.04,-0.04,0.00,-0.43,IDENTICAL_BASES,AR2019-20 PDF p152 BS,AR2019-20 PDF p214 BS
+2020,Total (liabilities side),14549.6,14550,14548,14549.6,14548,-0.38,1.62,0.00,1.57,STANDALONE,AR2019-20 PDF p152 BS,AR2019-20 PDF p214 BS
+2021,Total (liabilities side),14710.6,14711,14709,14710.6,14708.9,-0.42,1.58,0.00,1.69,STANDALONE,AR2020-21 PDF p138 BS,AR2020-21 PDF p196 BS
+2022,Total (liabilities side),17488.8,17489,17276,17488.8,17275.5,-0.17,212.83,0.00,213.29,STANDALONE,AR2022-23 SA comparative BS; AR2021-22 printed 17277.79,AR2021-22 consolidated BS
+2023,Total (liabilities side),17738.7,17739,17627,17738.7,17626.6,-0.31,111.69,0.00,112.08,STANDALONE,AR2023-24 BS comparative,AR2022-23 PDF p198 BS
+2024,Total (liabilities side),19418.6,19419,19235,19418.6,19235,-0.40,183.60,0.00,183.57,STANDALONE,AR2023-24 BS,AR2023-24 consolidated BS
+2025,Total (liabilities side),23122.5,23122,22882,23122.5,22882.2,0.48,240.48,0.00,240.32,STANDALONE,AR2024-25 BS,AR2024-25 consolidated BS
+2026,Total (liabilities side),26803.5,26803,26544,26803.5,26544.4,0.45,259.45,0.00,259.05,STANDALONE,AR2025-26 PDF p192 BS,AR2025-26 consolidated BS
+2017,Investments,1260.68,1261,1260,,,-0.32,0.68,,,STANDALONE,not extracted / not separately stated,not extracted / not separately stated
+2018,Investments,710.57,711,710,,,-0.43,0.57,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2019,Investments,256.59,257,257,,257.02,-0.41,-0.41,,-0.43,IDENTICAL_BASES,not extracted / not separately stated,AR2019-20 BS NC 176.21 + C 80.81
+2020,Investments,332.26,332,331,,,0.26,1.26,,,STANDALONE,not extracted / not separately stated,not extracted / not separately stated
+2021,Investments,561.63,562,560,,,-0.37,1.63,,,STANDALONE,not extracted / not separately stated,not extracted / not separately stated
+2022,Investments,377.26,377,375,,,0.26,2.26,,,STANDALONE,not extracted / not separately stated,not extracted / not separately stated
+2023,Investments,470.83,471,359,,,-0.17,111.83,,,STANDALONE,not extracted / not separately stated,not extracted / not separately stated
+2024,Investments,525.16,525,342,,341.59,0.16,183.16,,183.57,STANDALONE,not extracted / not separately stated,AR2023-24 consolidated BS NC 168.68 + C 172.91
+2025,Investments,1014.53,1015,774,1014.53,774.21,-0.47,240.53,0.00,240.32,STANDALONE,AR2024-25 BS NC 499.61 + C 514.92,AR2024-25 consolidated BS NC 259.29 + C 514.92
+2026,Investments,792.54,793,533,792.54,,-0.46,259.54,0.00,,STANDALONE,AR2025-26 BS NC 499.61 + C 292.93,not extracted / not separately stated
+2017,Cash from Operating Activity,1435.94,1436,1436,,,-0.06,-0.06,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2018,Cash from Operating Activity,1590.33,1590,1590,,,0.33,0.33,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2019,Cash from Operating Activity,2408.85,2409,2409,,,-0.15,-0.15,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2020,Cash from Operating Activity,-348.56,-349,-349,,,0.44,0.44,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2021,Cash from Operating Activity,2198.98,2199,2199,,,-0.02,-0.02,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2022,Cash from Operating Activity,4049.61,4050,3958,4049.61,3958.35,-0.39,91.61,0.00,91.26,STANDALONE,AR2022-23 CF comparative; AR2021-22 printed 3958.35,AR2021-22 consolidated CF as printed
+2023,Cash from Operating Activity,908.24,908,908,908.24,908.24,0.24,0.24,0.00,0.00,IDENTICAL_BASES,AR2022-23 CF,AR2022-23 PDF p201 CF
+2024,Cash from Operating Activity,2727.08,2727,2719,2727.08,,0.08,8.08,0.00,,STANDALONE,AR2024-25 CF comparative,not extracted / not separately stated
+2025,Cash from Operating Activity,5806.11,5806,5806,5806.11,,0.11,0.11,0.00,,IDENTICAL_BASES,AR2024-25 CF,not extracted / not separately stated
+2026,Cash from Operating Activity,6437.97,6438,6438,6437.97,,-0.03,-0.03,0.00,,IDENTICAL_BASES,AR2025-26 CF,not extracted / not separately stated
+2017,Cash from Investing Activity,1550.34,1550,1550,,,0.34,0.34,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2018,Cash from Investing Activity,-490.16,-490,-490,,,-0.16,-0.16,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2019,Cash from Investing Activity,-531.85,-532,-532,,,0.15,0.15,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2020,Cash from Investing Activity,872.72,873,873,,,-0.28,-0.28,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2021,Cash from Investing Activity,-1403.7,-1404,-1404,,,0.30,0.30,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2022,Cash from Investing Activity,-2735.92,-2736,-2619,,,0.08,-116.92,,,STANDALONE,not extracted / not separately stated,not extracted / not separately stated
+2023,Cash from Investing Activity,-334.25,-334,-334,,,-0.25,-0.25,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2024,Cash from Investing Activity,-1999.64,-2000,-2000,,,0.36,0.36,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2025,Cash from Investing Activity,-3970.54,-3971,-3971,,,0.46,0.46,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2026,Cash from Investing Activity,-4199.92,-4200,-4200,,,0.08,0.08,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2017,Cash from Financing Activity,-3615.87,-3616,-3616,,,0.13,0.13,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2018,Cash from Financing Activity,-1099.65,-1100,-1100,,,0.35,0.35,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2019,Cash from Financing Activity,-1730.75,-1731,-1731,,,0.25,0.25,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2020,Cash from Financing Activity,-677.29,-677,-677,,,-0.29,-0.29,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2021,Cash from Financing Activity,-600.23,-600,-601,,,-0.23,0.77,,,STANDALONE,not extracted / not separately stated,not extracted / not separately stated
+2022,Cash from Financing Activity,-1114.41,-1114,-1140,,,-0.41,25.59,,,STANDALONE,not extracted / not separately stated,not extracted / not separately stated
+2023,Cash from Financing Activity,-923.5,-924,-924,,,0.50,0.50,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2024,Cash from Financing Activity,-747.24,-747,-739,,,-0.24,-8.24,,,STANDALONE,not extracted / not separately stated,not extracted / not separately stated
+2025,Cash from Financing Activity,-1757.66,-1758,-1758,,,0.34,0.34,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
+2026,Cash from Financing Activity,-2206,-2206,-2206,,,0.00,0.00,,,IDENTICAL_BASES,not extracted / not separately stated,not extracted / not separately stated
