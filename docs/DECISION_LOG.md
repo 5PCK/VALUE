@@ -2,24 +2,25 @@
 
 **Source of decisions:** User approval of the Phase 1 verification pass (Workbook: `Natl. Aluminium.xlsx`, NATIONAL ALUMINIUM COMPANY LTD).
 **Related documents:** [`PHASE1_WORKBOOK_INSPECTION.md`](PHASE1_WORKBOOK_INSPECTION.md) (§17–§21 contain the verified findings these decisions rest on).
-**Gate rule (user instruction):** Phase 2 (metric dictionary) must not begin until **D-1 is resolved** *and* the user explicitly authorises it. No application code, no thresholds, original workbook untouched.
+**Gate rule (user instruction):** Phase 2 (metric dictionary) must not begin until **D-1 is resolved** *and* the user explicitly authorises it. **Updated 2026-12-23:** D-1 is now resolved for the National Aluminium workbook (subject to its documented limitations) and D-6 is resolved, but **Phase 2 has NOT started and is NOT AUTHORIZED** — resolving D-1/D-6 does not itself authorise Phase 2; a separate explicit user authorization is still required. No application code, no thresholds, original workbook untouched.
 
 ---
 
 ## D-1 — Statement basis of the National Aluminium workbook
-- **Status:** ⏳ **PENDING — `UNVERIFIED`, blocking for Phase 2**
-- **Decision:** Keep the basis `UNVERIFIED` until a defensible verification method is established and applied. Do **not** infer consolidated from Screener's general default behaviour.
-- **Why it cannot be confirmed from this workflow (user-confirmed, recorded in this update):**
-  1. The Screener Excel workbook itself contains **no field identifying consolidated vs standalone** (verified in Phase 1: no basis label exists anywhere in the file — §5 of the inspection report).
-  2. The user's download workflow **does not provide a confirmed basis selection** (no recorded toggle choice accompanies this file).
-  3. Therefore no evidence available at import time can determine this workbook's basis. Screener's general preference for consolidated numbers is *not* evidence about this download and must not be used as a substitute.
-- **Application policy (adopted):** (1) consolidated is the preferred default; (2) standalone is an explicit alternative; (3) never automatically fall back between the two; (4) never mix bases across periods; (5) record the actual basis for every imported dataset; (6) if a workbook's basis cannot be verified, flag it rather than assuming.
-- **Design requirement — unknown basis must be explicit, not blocking:**
+- **Status:** ✅ **RESOLVED — `VERIFIED_STANDALONE`** (this workbook only; applied 2026-12-23 per user approval of the Phase 1B/1B.1 investigation — see `docs/research/PHASE1B1_INDEPENDENT_AUDIT.md` and `PHASE1B1_PROPOSED_DECISION_UPDATES.md`)
+- **Scope (strict):** NATIONAL ALUMINIUM COMPANY LTD, workbook `uploads/Natl. Aluminium.xlsx`, annual periods FY2017–FY2026 only. This finding must **not** be generalised to other companies or future workbooks; every future dataset must record its own basis.
+- **Evidence:** 140 item-years compared (workbook vs Screener standalone/consolidated vs audited annual-report standalone/consolidated). Of these, 47 observations discriminate between the bases: **47 matched standalone and 0 matched consolidated**; 93 observations were identical across the two bases. Workbook PBT/PAT exclude the consolidated-only joint-venture share line in all 10 years. This is **high-confidence standalone identification for this workbook**, not proof that every individual workbook cell has been independently verified against an annual report.
+- **Evidence limitations (preserved, not blockers):**
+  - Only **27 of the 47** discriminating observations had direct annual-report corroboration; the remaining **20 relied on Screener comparisons** and were not individually corroborated against annual-report figures.
+  - **FY2022 Other Income remains unexplained** (Δ₹33.33cr to the annual-report face; *partially verified*).
+  - **FY2022 Sales remains presentation-dependent.**
+  - Verification was by documentary cross-check against audited annual reports (the §21 D-1 resolution path), not by any basis field in the workbook (none exists) or any recorded download-workflow selection (none recorded). Do **not** infer any future workbook's basis from Screener's general default behaviour.
+- **Application policy (adopted, unchanged):** (1) consolidated is the preferred default; (2) standalone is permitted as an explicitly identified alternative; (3) never automatically fall back between the two bases; (4) never mix standalone and consolidated data (or bases across periods); (5) record the actual basis for every imported dataset; (6) a future dataset whose basis cannot be verified must remain explicitly marked `UNVERIFIED`, never assumed.
+- **Design requirement — unknown basis must be explicit, not blocking (unchanged, applies to future datasets):**
   - An unknown statement basis must be represented **explicitly** in imported data and in every report/metric output derived from it (e.g. `BASIS: UNVERIFIED`), so a reader can never mistake the basis for a confirmed one.
   - An unknown basis must **not silently prevent** otherwise valid workbook import: a workbook whose basis is unverified is still imported, validated, and stored — with the unverified status attached.
   - An unknown basis must **not silently prevent** otherwise valid metric calculations: calculations may proceed on the imported figures, provided the unverified-basis status travels with the results and is visible wherever they are shown. What an unknown basis prohibits is *cross-basis mixing* and *basis-specific claims* (e.g. presenting a figure as consolidated), not calculation itself.
   - If a basis later becomes verified (by a defensible method, §21 D-1 resolution path), the recorded status is updated for that dataset — figures are not silently re-labelled.
-- **Resolution path (future, not yet authorised):** establish a defensible verification method (e.g. a recorded basis selection made at download time, or documentary cross-check against annual-report figures for the same periods) and apply it to this workbook. Until then D-1 remains pending and Phase 2 remains blocked.
 
 ## D-2 — Capital employed definition
 - **Status:** ✅ **APPROVED WITH CONDITIONS**
@@ -45,12 +46,11 @@
 - **FY2017 condition:** average-equity ROE for FY2017 is **INSUFFICIENT DATA** because opening equity (31 Mar 2016) is unavailable. **Do not substitute closing equity** and present it as an average-based ROE. (Averages exist FY2018–FY2026 only.)
 
 ## D-6 — Share-count reductions FY2019 & FY2021
-- **Status:** ✅ **APPROVED** (investigation authorised)
-- **Decision:** External verification of both reductions is authorised using annual reports and corporate filings:
-  - FY2018→FY2019: 1,932,928,884 → 1,865,617,498 shares (−67,311,386; −3.48%)
-  - FY2020→FY2021: 1,865,617,498 → 1,836,631,787 shares (−28,985,711; −1.55%)
-  Face value ₹5 constant throughout; `New Bonus Shares` (r71) empty throughout.
-- **Prohibition:** classify **neither** event as a buyback (or any other specific corporate action) until documentary evidence supports that conclusion. Until verified: no per-share calculations (EPS etc.) from this series; step-downs recorded as unexplained.
+- **Status:** ✅ **RESOLVED — both reductions `VERIFIED_BUYBACK`** (applied 2026-12-23 per user approval; evidence: `docs/research/D6_SHARE_COUNT_INVESTIGATION.md`, independently audited in `PHASE1B1_INDEPENDENT_AUDIT.md` §6–§7)
+- **FY2019 reduction — `VERIFIED_BUYBACK`:** −67,311,386 shares. Reconciliation: **1,932,928,884 − 67,311,386 = 1,865,617,498**. Evidence: company extinguishment letter to BSE/NSE dated 10 Dec 2018 (SEBI Buy-Back Regulations 2018, Regulation 11), NSDL confirmation dated 07 Dec 2018, and audited FY2018–19 annual report (Note 17.1 reconciliation explicitly labelling "Buy-back of shares"). Post-buyback Equity Share Capital ₹932.81cr.
+- **FY2021 reduction — `VERIFIED_BUYBACK`:** −28,985,711 shares. Reconciliation: **1,865,617,498 − 28,985,711 = 1,836,631,787**. Evidence: company extinguishment letter dated 18 Mar 2021 (Regulation 11) and NSDL Annexure-A. Corrected post-buyback share capital **₹9,183,158,935 = ₹918.32cr** (= 1,836,631,787 × ₹5; = ₹9,328,087,490 − ₹144,928,555; the filing prints the figure with nonstandard grouping — digits verified).
+- Face value **₹5 constant throughout**; both reductions were buybacks on explicit documentary evidence (not extinguishment alone).
+- **Workbook Data Sheet rows (audit-verified):** Equity Share Capital **row 57**; No. of Equity Shares **row 70**; New Bonus Shares **row 71** (empty throughout); Face Value **row 72**.
 
 ## D-7 — Units
 - **Status:** ✅ **APPROVED WITH CONDITIONS**
@@ -63,7 +63,7 @@
 
 ---
 
-## Phase 1 final status: **ACCEPTED, subject to D-1**
+## Phase 1 final status: **ACCEPTED** (D-1 and D-6 resolved 2026-12-23 — see below)
 
 | Metric | Readiness after decisions |
 |---|---|
@@ -75,7 +75,7 @@
 | Operating cash flow + conversion | **READY** |
 | Supporting: Depreciation (r26) | **READY** |
 | Supporting: Capital expenditure | **INSUFFICIENT DATA** (no such field; investing CF must not be relabelled) |
-| Supporting: Historical share count (r70) | Data **READY**; interpretation **UNRESOLVED** pending D-6 external verification |
-| Statement basis (all metrics) | **UNVERIFIED — D-1 pending** |
+| Supporting: Historical share count (r70) | Data **READY**; interpretation **RESOLVED** — both reductions `VERIFIED_BUYBACK` (D-6) |
+| Statement basis (all metrics) | **`VERIFIED_STANDALONE`** for this workbook only (D-1, FY2017–FY2026 annual; limitations preserved in D-1) |
 
-**Next gate:** Phase 2 remains blocked until (a) a defensible verification method for D-1 is established and applied to this workbook (the workbook contains no basis field and the download workflow provides no confirmed selection — see D-1), **and** (b) the user explicitly authorises Phase 2 to begin. In the meantime, per the D-1 design requirement, an unverified basis is carried explicitly in imported data and reports and does not silently block valid imports or calculations. No code, thresholds, or metric dictionary have been created. Original workbook unmodified.
+**Next gate:** (1) D-1 is now resolved for this specific workbook, subject to the documented limitations in D-1. (2) D-6 is resolved. (3) **Phase 2 has NOT started.** (4) **Phase 2 is NOT AUTHORIZED.** (5) Resolving D-1 and D-6 does **not** itself authorize Phase 2. (6) A separate explicit user authorization is still required before Phase 2 begins. D-6 verification does not bypass this gate. For any future dataset with an unverified basis, per the D-1 design requirement the unverified status is carried explicitly in imported data and reports and does not silently block valid imports or calculations. No code, thresholds, or metric dictionary have been created. Original workbook unmodified.
