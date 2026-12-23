@@ -2,7 +2,7 @@
 
 **Source of decisions:** User approval of the Phase 1 verification pass (Workbook: `Natl. Aluminium.xlsx`, NATIONAL ALUMINIUM COMPANY LTD).
 **Related documents:** [`PHASE1_WORKBOOK_INSPECTION.md`](PHASE1_WORKBOOK_INSPECTION.md) (§17–§21 contain the verified findings these decisions rest on).
-**Gate rule (user instruction):** Phase 2 (metric dictionary) must not begin until **D-1 is resolved** *and* the user explicitly authorises it. **Updated 2026-12-23:** D-1 is now resolved for the National Aluminium workbook (subject to its documented limitations) and D-6 is resolved, but **Phase 2 has NOT started and is NOT AUTHORIZED** — resolving D-1/D-6 does not itself authorise Phase 2; a separate explicit user authorization is still required. No application code, no thresholds, original workbook untouched.
+**Gate rule (user instruction):** Phase 2 (metric dictionary) must not begin until **D-1 is resolved** *and* the user explicitly authorises it. **Updated 2026-12-23:** D-1 is now resolved for the National Aluminium workbook (subject to its documented limitations) and D-6 is resolved. **Updated 2026-12-24 (PDA-6):** Phase 2 **was** separately explicitly authorised and is **completed** (Metric Dictionary MD-VALUE v1.1, Phase 2.1 corrections, independent audit 2026-12-23); the corrected dictionary was then **approved and frozen as MD-VALUE v1.2** under PDA-1/PDA-2/PDA-4/PDA-5 (see freeze record below). **Phase 3 remains NOT AUTHORISED** — resolving D-1/D-6 or freezing the dictionary does not authorise Phase 3; Phase 3a requires a separate explicit user authorisation. No application code, no thresholds, original workbook untouched.
 
 ---
 
@@ -29,10 +29,11 @@
 - **Labelling condition:** any output using the alternative must name it as such (e.g. "Capital employed (Equity+Reserves+Borrowings basis)") and must be distinguishable from the original definition wherever displayed.
 
 ## D-3 — EBIT definition for application ROCE
-- **Status:** ✅ **APPROVED**
-- **Decision:** Application EBIT **excludes** non-operating Other Income: `Operating Profit (derived) − Depreciation − Interest`.
-- **Comparison condition:** Screener's alternative (`Profit before tax + Interest`, which includes Other Income) is shown **separately for comparison only**. The application formula must never be silently changed to match Screener.
-- **Verified consequence (NICL FY2020):** application EBIT −46.34 vs Screener EBIT +231.98 (₹ crore) — the entire gap is Other Income (272.58) less Interest (5.74).
+- **Status:** ✅ **APPROVED — AS CORRECTED 2026-12-24 (PDA-1, explicit user approval)**
+- **Decision (current):** Application EBIT **excludes** Other Income and is **before** Interest: `EBIT = Operating Profit − Depreciation` (= `PBT + Interest − Other Income`).
+- **Why corrected:** workbook Operating Profit is derived before Depreciation, Interest and Other Income (`PBT = Operating Profit + Other Income − Depreciation − Interest`, exact 10/10 years), so the original formula subtracted Interest twice. The correction preserves D-3's exclude-Other-Income intent and removes the double-count. (Natl. Aluminium FY2022: EBIT ₹3,713.91 cr, ROCE 31.80%.)
+- **Comparison condition (unchanged):** Screener's alternative (`Profit before tax + Interest`, which includes Other Income) is shown **separately for comparison only**. The application formula must never be silently changed to match Screener.
+- **Superseded text (history only — do not implement):** the original D-3 read `Operating Profit (derived) − Depreciation − Interest`. Its verified consequence (NICL FY2020): application EBIT −46.34 vs Screener EBIT +231.98 (₹ crore) — the entire gap is Other Income (272.58) less Interest (5.74), which is precisely the double-counted Interest this correction removes.
 
 ## D-4 — Debt-to-equity labelling
 - **Status:** ✅ **APPROVED WITH CONDITIONS**
@@ -78,4 +79,27 @@
 | Supporting: Historical share count (r70) | Data **READY**; interpretation **RESOLVED** — both reductions `VERIFIED_BUYBACK` (D-6) |
 | Statement basis (all metrics) | **`VERIFIED_STANDALONE`** for this workbook only (D-1, FY2017–FY2026 annual; limitations preserved in D-1) |
 
-**Next gate:** (1) D-1 is now resolved for this specific workbook, subject to the documented limitations in D-1. (2) D-6 is resolved. (3) **Phase 2 has NOT started.** (4) **Phase 2 is NOT AUTHORIZED.** (5) Resolving D-1 and D-6 does **not** itself authorize Phase 2. (6) A separate explicit user authorization is still required before Phase 2 begins. D-6 verification does not bypass this gate. For any future dataset with an unverified basis, per the D-1 design requirement the unverified status is carried explicitly in imported data and reports and does not silently block valid imports or calculations. No code, thresholds, or metric dictionary have been created. Original workbook unmodified.
+**Next gate:** (1) D-1 is now resolved for this specific workbook, subject to the documented limitations in D-1. (2) D-6 is resolved. (3) **Phase 2 was separately explicitly authorised and is completed** — Metric Dictionary MD-VALUE v1.1 (Phase 2, 2026-12-23), Phase 2.1 audit corrections, and the independent audit (2026-12-23, verdict PASS WITH CONDITIONS). (4) **The dictionary is APPROVED AND FROZEN as MD-VALUE v1.2** under the PDA decision resolution of 2026-12-24 (see freeze record below). (5) **Phase 3 remains NOT AUTHORIZED.** Freeze approval does **not** authorise Phase 3/3a; a separate explicit user authorization is still required before any implementation begins. D-6 verification does not bypass this gate. For any future dataset with an unverified basis, per the D-1 design requirement the unverified status is carried explicitly in imported data and reports and does not silently block valid imports or calculations. No code, thresholds, importer, schema or UI have been created. Original workbook unmodified.
+
+---
+
+## PDA decision resolution — 2026-12-24 (explicit user decisions)
+
+Authority: user-approved decisions PDA-1…PDA-6 dated 2026-12-24 (documented in the decision-resolution brief). These are explicit user decisions, not agent recommendations. Scope: decision resolution and documentation only — **no Phase 3 implementation authorised**.
+
+| PDA | Decision | Effect recorded here |
+|---|---|---|
+| PDA-1 | **APPROVED** | D-3 corrected to `EBIT = Operating Profit − Depreciation` (see D-3 above); dictionary §6/§14 aligned; Screener `PBT + Interest` remains comparison-only |
+| PDA-2 | **APPROVED CONDITIONALLY** | Metric Dictionary frozen as **MD-VALUE v1.2** after PDA-1/PDA-4/PDA-5 + errata applied and verified — see freeze record below |
+| PDA-3 | **DEFERRED** | Quarterly-basis investigation **not commissioned**. Quarterly basis remains `UNKNOWN/UNVERIFIED`; TTM inherits the uncertainty; no quarterly/TTM ratios in Phase 3a; no quarterly figure may be represented as basis-verified. Reconsider only when quarterly/TTM presentation is separately scoped and authorised |
+| PDA-4 | **APPROVED** | Reconciliation tolerance units pinned in dictionary §10.4: V1–V4/V6 in ₹ crore (u = ₹0.01 crore); V5 converted to ₹ with u = ₹100,000 (k = 1 bound ₹50,000); AvgCE/AvgEq exact internally, round only the final display |
+| PDA-5 | **APPROVED** | Three rulings pinned: (A) present-but-negative Sales/Borrowings ⇒ `VALID_WITH_WARNING` + input shown (reconciliation failure overrides); (B) metric status reflects its own inputs only — dataset caveats disclosed, not auto-downgrading; (C) duplicate `(dataset, period, concept)` ⇒ whole dataset version rejected, never merged. Acceptance tests: dictionary §15.3 |
+| PDA-6 | **APPROVED** | Stale Phase-2 gate wording corrected (header and "Next gate" above); no unrelated historical decision altered |
+
+### PDA-2 freeze record
+
+- **Specification:** `docs/METRIC_DICTIONARY.md`, **MD-VALUE v1.2**, frozen **2026-12-24**.
+- **Status:** APPROVED AND FROZEN as the calculation specification for a future implementation phase.
+- **SHA-256:** `90d791f57e7287665a1deded9ea7476cb011c34df85d5229ba6d810084b16aac` — over `docs/METRIC_DICTIONARY.md` as frozen (MD-VALUE v1.2, 2026-12-24). Any later hash mismatch means the text is no longer the frozen v1.2.
+- **Conditions discharged:** PDA-1 (D-3 correction), PDA-4 (units/exact averages), PDA-5 (status/duplicate rulings + tests), errata F-3 (dangling §8 references → §13) and F-7 (§5.G tiny-base wording), plus the §14.3 FY2018 display-rounding erratum recorded therein — all applied and verified before freezing (34 examples recalculated; V5 dimensional conversion verified against the workbook).
+- **Phase 3 remains NOT AUTHORISED.** A Phase 3a implementation (importer + annual kernel only) requires a separate explicit user authorisation.
