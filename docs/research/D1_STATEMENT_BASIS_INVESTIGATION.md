@@ -45,8 +45,8 @@ Balance-sheet items behave identically: Total and Reserves match standalone in 9
 1. **Exceptional items folded into Other Income (Screener/workbook presentation).** FY2018: AR standalone Other Income 299.65 + exceptional credit 824.08 = 1,123.73 = workbook. FY2024: 250.71 + 426.81 = 677.52 = workbook. FY2017: 408.27 − exceptional 40.15 = 368.12 = workbook. Screener applies the same folding on both its SA and CO pages — presentation, not basis.
 2. **Excise duty (pre-GST years).** FY2017 Sales: AR gross 8,050.02 incl. excise; workbook/Screener 7,543.04 = net of excise. FY2018 likewise (9,618.31 gross → 9,509.45 net). Both bases identical here.
 3. **FY2022 restatement.** AR2021-22 as printed: standalone Total Assets 17,277.79, OCF 3,958.35 (consolidated CF page shows the same OCF, an apparent presentation duplication in that year's report). AR2022-23 comparatives restate standalone Total to 17,488.83 and OCF to 4,049.61 — exactly the workbook. The workbook follows the **restated standalone** figures. Flagged, not hidden: one cell (FY2022 OCF) matches the restated comparative rather than the originally printed standalone CF.
-4. **FY2022 Other Income.** AR face (both bases): 297.42. Screener SA 264.09 = workbook; Screener CO 298 ≈ AR. The γ33.33 difference is unexplained by the AR face — but the workbook follows Screener-SA, consistent with standalone sourcing.
-5. **FY2021 consolidated Borrowings.** Screener CO shows 102 vs workbook/SA 46 (AR consolidated borrowings line is also 46.11). Screener-CO anomaly; workbook matches SA and both ARs.
+4. **FY2022 Other Income — *explained but partially verified* (Phase 1B.1 audit downgrade).** AR face (both bases): 297.42. Screener SA 264.09 = workbook; Screener CO 298 ≈ AR. The ₹33.33cr difference is unexplained by the AR face and was not traced by the audit. Direction still favours standalone sourcing, but this cell is **not** counted as fully AR-verified.
+5. **FY2021 consolidated Borrowings — recharacterised (Phase 1B.1 audit).** Screener CO shows 102 vs workbook/SA 46, but AR consolidated borrowings is also 46.11 = standalone = workbook. This cell is therefore discriminating **only via Screener**; on audited AR evidence it is `IDENTICAL_BASES`. One of the 20 Screener-only discriminating cells (see §6).
 6. **Borrowings definition.** Workbook "Borrowings" = AR borrowings line + lease liabilities + other financial liabilities in several years (e.g. FY2022: 20.67 + 56.43 = 77.10; FY2026: 0 + 59.83). This is Screener's aggregation on **both** bases and does not affect the basis verdict; it remains relevant to D-4 labelling.
 
 ## 5. Evidence against standalone
@@ -57,4 +57,16 @@ None found. No discriminating cell matches consolidated; no year requires a cons
 
 **Proposed D-1 status: `VERIFIED_STANDALONE`** — supported by 47/47 discriminating cells across all ten years, corroborated against audited annual-report statements (not Screener alone), with every material discrepancy explained above. This is a proposal for the user's decision-log update; Phase 1B does not apply it.
 
-Residual caveats (confidence, not blockers): FY2017 consolidated AR statements were not separately extracted (Screener shows the bases identical for every FY2017 item except PBT/Reserves rounding, and workbook PBT 964.72 matches standalone AR exactly); FY2022 relies partly on restated comparatives (disclosed in §4.3).
+Residual caveats (confidence, not blockers): FY2022 relies partly on restated comparatives (disclosed in §4.3).
+
+## 7. Phase 1B.1 audit addendum (2026-12-23, `PHASE1B1_INDEPENDENT_AUDIT.md`)
+
+Independent recomputation from the comparison CSV reproduces **47 STANDALONE / 93 IDENTICAL_BASES / 0 CONSOLIDATED / 0 NEITHER** with zero flips. Corrections/clarifications applied by the audit (evidence trail preserved, no finding reversed):
+
+- **FY2017 gap closed:** AR2016-17 consolidated now extracted — BS (PDF p162) Total Assets 14,501.01, Other Equity 9,238.69; P&L (PDF p163) JV share −0.81, PBT 963.91, PAT 667.72 vs standalone 964.72/668.53 = workbook. Confirms standalone (supersedes the earlier "not separately extracted" caveat).
+- **27/47 vs 20/47 split disclosed:** 27 discriminating cells are discriminated by the audited AR pair itself; 20 rest on Screener discrimination only (incl. FY2021 Borrowings above). Those 20 are not AR-corroborated cell-by-cell.
+- **FY2022 Other Income downgraded** to partially verified (§4.4): Δ₹33.33cr untraced in AR face. FY2022 Sales likewise presentation-dependent (§4.2/§3 note retained).
+- **CSV display defect disclosed:** stored `workbook_cr` uses `%g` (6 sig. figs), so 48 stored diffs cannot be reproduced from displayed values (max ₹0.07cr). Diffs were correct at full precision; no verdict affected. Comparison CSV left unaltered by the audit.
+- No Screener pair lies in the ambiguous 1.0–1.2cr discrimination zone; max `IDENTICAL_BASES` gap = 1.00cr.
+
+Audit conclusion (§5 of audit report): `VERIFIED_STANDALONE` confirmed for this workbook only. Decision Log remains `UNVERIFIED` until the user approves the proposed update.
