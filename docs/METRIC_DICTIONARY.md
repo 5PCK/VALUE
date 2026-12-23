@@ -1,8 +1,10 @@
 # Metric Dictionary — VALUE (NSE Value Investing Analysis System)
 
-**Phase:** 2 (design only) · **Date:** 2026-12-23
-**Status:** Specification for a future calculation engine. This document defines *what* must be calculated and *how results must behave*. It contains **no application code, no importer, no database/schema, and no approved financial thresholds**.
+**Document ID:** `MD-VALUE` · **Specification version:** `MD-VALUE v1.1` (Phase 2.1 audit correction, 2026-12-23; supersedes v1.0) · **Phase:** 2 (design only)
+**Status:** Corrected specification for a future calculation engine **pending independent re-audit and, for §6, explicit user approval of the proposed D-3 correction**. It is **not approved or frozen**. It contains **no application code, no importer, no database/schema, and no approved financial thresholds**.
+**Version rule:** every future calculation result must record the exact `MD-VALUE` version used (e.g. `MD-VALUE v1.1`) alongside the Decision Log IDs it implements (§11). A date alone is not a version identifier.
 **Workbook used for mappings/examples:** `uploads/Natl. Aluminium.xlsx` — NATIONAL ALUMINIUM COMPANY LTD (Screener export, Data Sheet version 2.1), annual FY2017–FY2026 + quarterly Jun-2024–Sep-2026. Extracted values: `data/extracted/NATIONAL_ALUMINIUM_annual.csv`, `…_quarterly.csv`.
+**Correction record:** `docs/research/PHASE2_METRIC_DICTIONARY_CORRECTION_REPORT.md` (Phase 2.1) — lists every change from v1.0, before/after examples, and the proposed D-3 correction awaiting approval. `docs/DECISION_LOG.md` was **not** modified by Phase 2.1.
 
 > Reading guide: **Verified fact** = read from the workbook/inspection. **Approved decision** = Decision Log D-1…D-8. **Derived value** = computed by a stated formula from stored inputs. **Assumption** = none added silently; any open item is marked **UNRESOLVED**. A beginner can read §§1–3 and §14 for the essence; a developer needs §§4–13 for exact behaviour.
 
@@ -27,9 +29,19 @@ Supporting input: **Depreciation** (§6.3). **Capital expenditure is unavailable
 Valuation, DCF, intrinsic value, margin of safety, moat/management scoring, investment recommendations, per-share metrics (EPS etc. — excluded this phase per §3/D-6), thresholds (§13), importer/database/UI (Phase 3+, not authorised by this document).
 
 ### 1.4 What this document is not
-It does not modify any approved decision, restate the Decision Log in full, or approve any threshold. Where this dictionary and `docs/DECISION_LOG.md` appear to differ, the Decision Log prevails and the discrepancy must be reported, not resolved silently.
+It does not modify any approved decision, restate the Decision Log in full, or approve any threshold. Where this dictionary and `docs/DECISION_LOG.md` appear to differ, the Decision Log prevails and the discrepancy must be reported, not resolved silently. **Known live discrepancy (v1.1):** §6's corrected EBIT formula conflicts with D-3 as approved — flagged there and in §2.1-D-3 for formal review; it is a proposal until the user approves a Decision Log amendment.
+
+### 1.5 MVP vs defined-but-not-approved calculations (v1.1 clarification)
+| Class | Calculations |
+|---|---|
+| **Approved for MVP** (subject to D-3 resolution for ROCE numerator) | Annual revenue growth, total-PAT growth, ROCE (annual, alternative CE), ROE (annual), Borrowings-to-equity (single-line) (annual), annual OCF + annual/cumulative cash conversion |
+| **Defined in this dictionary, NOT approved for MVP** | Quarterly YoY growth (§4.D/§5.D), TTM-vs-prior-TTM flow growth (§4.D), Screener comparison variants (§6.B) — specification only; implementation needs separate approval |
+| **Blocked by unresolved decisions** | Quarterly/TTM ROCE, ROE, leverage, conversion (§12 U1–U3); any automatic tiny-base/extreme-value classification (§8/§13 W-items); original-definition ROCE (D-2 insufficient data) |
+
+Defining a calculation here never implies implementation authorisation.
 
 ---
+
 ## 2. Authority and approved decisions
 
 | Source | Role in this dictionary |
@@ -40,9 +52,9 @@ It does not modify any approved decision, restate the Decision Log in full, or a
 | Extracted CSVs | Values used in §14 examples (verified cell-for-cell against the Data Sheet) |
 
 ### 2.1 Decisions incorporated (in substance, not re-litigated)
-- **D-1 — Basis:** National Aluminium workbook (FY2017–FY2026 annual) is **`VERIFIED_STANDALONE`**. Scoped to *this workbook only*; never generalised. General policy unchanged: consolidated preferred, standalone explicit alternative, never auto-fallback, never mix bases, record basis per dataset, unknown basis stays explicitly `UNVERIFIED`.
+- **D-1 — Basis:** National Aluminium **annual** data (FY2017–FY2026) is `VERIFIED_STANDALONE` in the legacy combined notation; in the separated model of §3.7 this is **basis = `STANDALONE`, verification = `VERIFIED`, scope = FY2017–FY2026 annual**. Scoped to *this workbook's annual block only*; never generalised. **Quarterly basis was not investigated in Phase 1B (§3.7): basis = `UNKNOWN`, verification = `UNVERIFIED`.** General policy unchanged: consolidated preferred, standalone explicit alternative, never auto-fallback, never mix bases, record basis per dataset, unknown basis stays explicitly flagged.
 - **D-2 — Capital employed:** Original `Total Assets − Current Liabilities` = **INSUFFICIENT DATA** for this workbook (no current-liabilities field; `Other Liabilities` r60 must not be relabelled). Alternative `Equity + Reserves + Borrowings` allowed **only** under its exact separately-named label.
-- **D-3 — EBIT:** Application EBIT **excludes** Other Income: `Derived Operating Profit − Depreciation − Interest`. Screener's `PBT + Interest` is comparison-only.
+- **D-3 — EBIT: ⚠ FORMAL REVIEW REQUIRED (Phase 2.1 audit finding).** As written, D-3 (`Operating Profit − Depreciation − Interest`, excluding Other Income) is **mathematically inconsistent with EBIT** under this workbook's definitions: the workbook reconciliation is `Operating Profit + Other Income − Depreciation − Interest = PBT`, and Operating Profit is by construction **before** Interest — so subtracting Interest again double-counts financing cost. The mathematically correct EBIT excluding Other Income is **`Operating Profit − Depreciation`** (proof in §6.B). **This dictionary records the corrected formula as a PROPOSAL only; D-3 in the Decision Log is unchanged and the correction takes effect only on explicit user approval** (proposed text: correction report §7). Screener's `PBT + Interest` remains comparison-only under both readings.
 - **D-4 — Debt label:** Exactly **"Borrowings-to-equity (single-line)"**; `Borrowings` unverified as total interest-bearing debt; no ST/LT split.
 - **D-5 — ROE:** `Total PAT ÷ Average total equity`, with non-equivalence-to-owner-attributable-ROE disclosure; FY2017 average ROE = **INSUFFICIENT DATA** (no closing-equity substitution).
 - **D-6 — Share count:** FY2019 and FY2021 reductions are **`VERIFIED_BUYBACK`** (see §2.2). No per-share calculations in this phase.
@@ -54,6 +66,7 @@ It does not modify any approved decision, restate the Decision Log in full, or a
 - FY2021: 1,865,617,498 − 28,985,711 = 1,836,631,787 (letter 18 Mar 2021, Reg. 11; NSDL Annexure-A; corrected capital ₹9,183,158,935)
 
 ---
+
 ## 3. Shared data and period conventions
 
 ### 3.1 Workbook structure (verified fact)
@@ -79,18 +92,41 @@ Average-based metrics need the **prior year-end closing stock** as opening. FY20
 ### 3.5 Missing data, gaps, restatements
 - Missing input ⇒ metric = **INSUFFICIENT DATA** for that period. Missing is **never** silently converted to 0, in inputs or in intermediate sums.
 - A gap (non-adjacent prior period) breaks YoY growth for the year after the gap (no growth % across a gap; absolute change may still be shown only if explicitly labelled cross-gap — default: suppress).
-- If a later workbook restates a prior year, calculations use the **latest restated values consistently within a dataset** and the restatement must be traceable (§11); bases/periods must never be mixed to "fill" a gap.
+- **Restatement policy (v1.1):** (i) *Selection* — within a dataset version, the **latest restated comparative** for a period supersedes earlier values for that period (e.g. workbook FY2022 OCF follows the AR2022-23 comparative ₹4,049.61 cr, not AR2021-22-as-printed ₹3,958.35 cr — audit §4 item 3); (ii) *Preservation* — the originally imported observation is **retained as a superseded record**, never overwritten/deleted; (iii) *Provenance* — each restatement records source document, source location, restatement date/context where known, and the superseded value; (iv) *Reproducibility* — every metric result records the dataset version used (§11), so a historical calculation can be reproduced from the data version available at that time; (v) bases/periods must never be mixed to "fill" a gap.
+
+### 3.5a TTM construction from source data (v1.1 — mandatory)
+1. TTM values are computed **only from stored quarterly Data Sheet values** (quarterly block rows 41–50). Presentation-sheet formulas (`Profit & Loss` col L `SUM(Quarters!H:K)`) and any cached values must **never** be depended upon (cached values are blank in this file; Excel recalculation is not guaranteed).
+2. **Exact flow mappings:** Sales r42 · Other Income r44 · Depreciation r45 · Interest r46 · Profit before tax r47 · Tax r48 · Net profit r49 · Operating Profit r50 (stored quarterly) · Expenses r43 (for V6 only). TTM of a flow = sum of its 4 quarterly values. There is **no quarterly balance-sheet/CF block**, so no stock or OCF TTM exists from this workbook.
+3. Each TTM requires **4 consecutive quarters**, all present and valid; a missing/invalid quarter ⇒ **no TTM result** (never substitute the annual figure, never partial-sum).
+4. Every TTM is labelled by its **end date** (e.g. "TTM ending 30 Sep 2026 = Dec-2025 + Mar-2026 + Jun-2026 + Sep-2026 quarters").
+5. All 4 quarters must share basis/unit consistency (§3.7) — for this workbook quarterly basis is UNKNOWN/UNVERIFIED, so TTM results inherit that status.
+6. **Comparison windows:** TTM growth compares the 4 quarters ending at T0 vs the 4 quarters ending 12 months earlier (8 quarters total). Non-consecutive quarters never form a TTM.
 
 ### 3.6 Units (D-7)
 Working unit for this workbook: **₹ crore** for all monetary inputs/outputs; share counts absolute; ratios unitless; growth/return outputs in %. Percentage-point vs percent must be distinguished in display (not specified numerically here — Phase 3 display decision, recorded §12).
 
-### 3.7 Statement basis (D-1)
-Every dataset records its own `basis` ∈ {`STANDALONE`, `CONSOLIDATED`, `UNVERIFIED`}. This workbook: `VERIFIED_STANDALONE` (FY2017–FY2026 annual). Metrics computed on `UNVERIFIED` data may be calculated but must carry the unverified status visibly and must make no basis-specific claim (Decision Log D-1 design requirement).
+### 3.7 Statement basis vs verification status (D-1, separated model v1.1)
+Basis and verification are **separate fields** (v1.0's single `basis` ∈ {STANDALONE, CONSOLIDATED, UNVERIFIED} conflated them — corrected):
+
+| Field | Values | Meaning |
+|---|---|---|
+| `statement_basis` | `STANDALONE` \| `CONSOLIDATED` \| `UNKNOWN` | What the figures purport to be |
+| `basis_verification_status` | `VERIFIED` \| `UNVERIFIED` \| `DISPUTED` | Whether that claim has been evidenced |
+| `evidence_scope` | e.g. `FY2017–FY2026 annual` | Exact periods/blocks the evidence covers |
+| `evidence_reference` | document ID | Investigation supporting the status |
+
+**Applied to this workbook (Phase 1B evidence inspected):**
+- **Annual block (FY2017–FY2026):** `statement_basis=STANDALONE`, `basis_verification_status=VERIFIED`, scope `FY2017–FY2026 annual` (140 item-years; 47 discriminating, 47/47 standalone — D1 investigation §2, audit §5). Legacy combined notation `VERIFIED_STANDALONE` may be cited only with this scope attached.
+- **Quarterly block (Jun-2024–Sep-2026):** Phase 1B compared **annual** workbook values only (`NATIONAL_ALUMINIUM_annual.csv` is its stated source). **No quarterly item was compared against Screener-SA/CO quarterly pages or annual reports. Quarterly basis is therefore `statement_basis=UNKNOWN`, `basis_verification_status=UNVERIFIED`.** Annual verification must not be extended to quarterly data.
+- **TTM:** inherits the (unverified/unknown) status of its 4 underlying quarters; a TTM must never be labelled verified-standalone on annual evidence.
+- Metrics computed on UNVERIFIED-basis data may be calculated but must carry the status visibly and make no basis-specific claim (D-1 design requirement). Never mix bases or verified/unverified blocks in one calculation.
+- **Evidence needed to resolve quarterly basis:** the Phase 1B discriminating comparison repeated on quarterly fields (Sales r42, Net profit r49, PBT r47, Operating Profit r50, etc.) against Screener SA/CO quarterly representations and/or audited quarterly results/AR quarterlies, with JV-line absence checked per quarter — a separate investigation task, not assumed here (§12 U12).
 
 ### 3.8 Validation-status vocabulary (used throughout)
-`VALID` · `VALID_WITH_WARNING` (usable, limitation shown) · `INSUFFICIENT_DATA` (input/opening missing) · `NOT_MEANINGFUL` (arithmetically computable, economically misleading — e.g. growth from a zero/negative base; underlying values still shown) · `UNDEFINED` (division by zero). The future engine must distinguish these; none may collapse into a numeric 0.
+`VALID` · `VALID_WITH_WARNING` (usable, limitation shown) · `INSUFFICIENT_DATA` (input/opening missing) · `NOT_MEANINGFUL` (arithmetically computable, economically misleading — e.g. growth from a zero/negative base; underlying values still shown) · `UNDEFINED` (division by zero) · `NOT_EVALUABLE` (v1.1: a reconciliation/check that cannot be evaluated because an input is missing — **never reported as passed**; §10.4). The future engine must distinguish these; none may collapse into a numeric 0. Statuses combine with reason codes (§10.5) — neither alone suffices.
 
 ---
+
 ## 4. Revenue growth
 
 ### A. Definition and purpose
@@ -102,7 +138,12 @@ Every dataset records its own `basis` ∈ {`STANDALONE`, `CONSOLIDATED`, `UNVERI
 
 ### B. Formula
 - **Approved (annual YoY):** `Revenue Growth_t (%) = ((Sales_t − Sales_{t−1}) / Sales_{t−1}) × 100`, where both Sales are annual flows for **adjacent** financial years, same dataset/basis/unit.
-- **CAGR (supporting, annual endpoints only):** `CAGR (%) = ((Sales_end / Sales_start)^(1/n) − 1) × 100`, where `n` = number of year intervals between the two year-ends (e.g. FY2017→FY2026 ⇒ n = 9). **Only when start > 0 and end > 0.** With a zero/negative endpoint the root/ratio is undefined or economically meaningless (negative base flips sign meaning; zero base divides by zero) ⇒ suppress CAGR, show absolute change + endpoint labels instead.
+- **CAGR (supporting, annual endpoints only):** `CAGR (%) = ((Sales_end / Sales_start)^(1/n) − 1) × 100`, where `n` = number of year intervals between the two year-ends (e.g. FY2017→FY2026 ⇒ n = 9). **Path rules (v1.1):**
+  - *Endpoints:* only when start > 0 **and** end > 0; zero/negative endpoint ⇒ suppress (undefined/sign-inverted), show absolute change + labels.
+  - *Missing/non-consecutive periods:* if any year inside the interval is missing, `n` cannot be certified ⇒ **no CAGR** (never compute as if the interval were complete); report endpoints + absolute change only.
+  - *Intervening ≤ 0 values:* if any intermediate year ≤ 0 (loss/zero year), the endpoint arithmetic may still exist, but it must be presented **only with explicit path qualification** ("endpoint CAGR across intervening loss-making period(s) — path not monotonic growth"; list the ≤0 periods) and never as uncomplicated growth. The *mathematical* result and its *investment interpretation* are distinguished in display.
+  - *Restated comparatives:* endpoints/intermediates use the dataset version's selected restated values (§3.5); the version is recorded (§11).
+  - National Aluminium Sales/PAT FY2017→FY2026 intervals contain no ≤0 or missing year (PAT FY2020 = +138.23 > 0) ⇒ endpoint CAGR computable; path qualification still applies narratively (FY2020 collapse/near-zero inside window).
 - Units: inputs ₹ crore; output %. Uses period flows; no opening stock required. Annual is the approved concept; quarterly YoY (same quarter prior year) and TTM-vs-prior-TTM are defined in §D but **not** part of the annual MVP display unless separately approved.
 
 ### C. Required raw inputs
@@ -125,7 +166,7 @@ Every dataset records its own `basis` ∈ {`STANDALONE`, `CONSOLIDATED`, `UNVERI
 | Negative → positive | % NOT_MEANINGFUL (sign-flip base); show absolute change + "negative-to-positive turnaround" label |
 | Positive → negative / zero | % computable if prior > 0 (e.g. −150% to negative) — show % **and** absolute change, label deterioration |
 | Negative → negative | % NOT_MEANINGFUL (a "fall" in losses can print as positive %); show absolute change + loss-change label |
-| Very small positive prior | % arithmetically valid but flagged `VALID_WITH_WARNING`; absolute change always alongside. **No numeric tiny-base threshold is set in Phase 2** (§13) |
+| Very small positive prior | % arithmetically valid; absolute change always alongside. **No automatic tiny-base classification** — trigger UNRESOLVED (§10.6, §13-W1); a manual example note may accompany a documented case |
 | Missing prior | INSUFFICIENT_DATA |
 
 ### F. Validation requirements
@@ -168,14 +209,14 @@ Identical structure to §4.D (adjacent years; quarterly = same quarter prior yea
 ### E. Edge cases
 | Case | Behaviour |
 |---|---|
-| Profit → profit | Ordinary %; if prior profit is **tiny**, % flagged VALID_WITH_WARNING, absolute change mandatory alongside |
+| Profit → profit | Ordinary %; absolute change mandatory alongside. Tiny prior profit: **no automatic flag** (trigger UNRESOLVED, §10.6/W1) — manual example note only where documented (FY2021 below) |
 | Loss → profit | % NOT_MEANINGFUL; label "turnaround (loss to profit)", show absolute change |
 | Profit → loss | If prior > 0, % computable (≤ −100% possible when crossing zero); show % + absolute + "deterioration to loss" label |
 | Loss → loss | % NOT_MEANINGFUL; show absolute change ("loss narrowed/widened by ₹… cr") |
 | Zero prior | % UNDEFINED; absolute change + from-zero label |
 | Negative current, positive prior (etc.) | As above — never report a bare % without the absolute change and sign-context label |
 
-**FY2021 teaching case (mandatory warning pattern):** PAT ₹138.23 cr (FY2020) → ₹1,299.53 cr (FY2021) = **+840.12%**, absolute **+₹1,161.30 cr**. The % is arithmetically correct and economically distorted by the tiny FY2020 base. Display must emphasise the absolute change. **No numeric tiny-base threshold is defined in Phase 2** (§13) — the flag rule itself is a future approved rulebook item.
+**FY2021 teaching case (manual example note — NOT an automatic rule, §10.6):** PAT ₹138.23 cr (FY2020) → ₹1,299.53 cr (FY2021) = **+840.12%**, absolute **+₹1,161.30 cr**. The % is arithmetically correct and economically distorted by the small FY2020 base. This explanatory note is documented manually for this case; it must not be generalised into a trigger, and no automatic tiny-base classification exists until separately approved (§13-W1). Absolute change must always accompany the %.
 
 ### F. Validation requirements
 As §4.F, plus: label must read total-PAT growth; reconciliation `PBT − Tax = Net profit` is a source-data check (§10) — failure ⇒ VALID_WITH_WARNING/INSUFFICIENT_DATA per §10 rules, never silent repair.
@@ -190,23 +231,32 @@ FY2021: +840.12% with +₹1,161.30 cr absolute (tiny-base warning). FY2020: −9
 - *Importer:* must carry the total-PAT label into every derived output (ROE §7, conversion §9).
 
 ---
+
 ## 6. Return on Capital Employed (ROCE)
 
 ### A. Definition and purpose
-- **Exact names (both must appear wherever shown):** application result labelled **"ROCE (Capital employed (Equity+Reserves+Borrowings basis), EBIT excl. Other Income)"** — shortened display label defined in §B; Screener variant labelled comparison-only.
-- **Measures:** operating return (EBIT excluding non-operating Other Income) per rupee of average capital employed.
+- **Canonical metric name (v1.1):** `ROCE (alternative capital-employed basis)`.
+- **Optional shorter display label:** `ROCE (Eq+Res+Borr basis)`.
+- **Mandatory disclosure (must accompany the metric wherever displayed):** *"Capital employed uses the alternative Equity+Reserves+Borrowings basis (Decision Log D-2), not Total Assets − Current Liabilities (insufficient data for this workbook). EBIT excludes Other Income and is before Interest (proposed corrected D-3 formula Operating Profit − Depreciation; see §B — pending explicit user approval)."*
+- **Measures:** operating return (EBIT excluding non-operating Other Income, before financing cost) per rupee of average alternative-basis capital employed.
 - **Why examined:** how productively the capital base generates operating profit, before financing/tax effects in the numerator.
 - **Does not measure:** conventional ROCE on `Total Assets − Current Liabilities` (insufficient data here, D-2); return to shareholders (see ROE §7); cash return (see §9).
 - **Examine alongside:** ROE (§7), Borrowings-to-equity (§8), OCF (§9). A gap between application ROCE and Screener ROCE is expected and explained by the EBIT treatment — never "fixed" to force agreement.
 
-### B. Formula
-- **Approved application EBIT (D-3):** `EBIT = Derived Operating Profit − Depreciation − Interest` (Other Income **excluded**).
+### B. Formula — ⚠ D-3 FORMAL REVIEW REQUIRED
+- **Workbook definitions (verified facts):** annual Operating Profit is derived **before** Depreciation, Interest and Other Income (`Profit & Loss` sheet: `Expenses = SUM(Data Sheet r18, r20:r24, −r19)`; `Operating Profit = Sales − Expenses`; inspection §10, re-verified Phase 2.1 from sheet XML). The workbook identity is:
+  `PBT = Operating Profit + Other Income − Depreciation − Interest` (exact, 10/10 years).
+- **Identified error in D-3 as approved:** subtracting Interest from Operating Profit double-counts financing cost, because Operating Profit never deducted it. D-3's *intent* (exclude Other Income) is sound; its *formula* is not EBIT.
+- **PROPOSED corrected application EBIT (pending explicit user approval — Decision Log unchanged):**
+  `EBIT = Operating Profit − Depreciation`
+  Derivation: `PBT = EBIT + Other Income − Interest` ⟹ `EBIT = PBT + Interest − Other Income = (Operating Profit + Other Income − Depreciation − Interest) + Interest − Other Income = Operating Profit − Depreciation`. ∎
+  *Status note:* this dictionary specifies the proposed formula for auditability; it must not be presented as the approved D-3 formula until the user approves the amendment (correction report §7). Until approval, any ROCE output must carry the §A disclosure naming the proposal's status.
+- **FY2022 proof:** Operating Profit 4,550.50 − Depreciation 836.59 = **EBIT ₹3,713.91 cr**. Screener comparison `PBT + Interest` = 3,954.87 + 23.13 = ₹3,978.00 cr. Difference = **₹264.09 cr = Other Income exactly** (v1.0's ₹287.22 cr gap conflated Interest 23.13 with Other Income).
 - **Approved capital employed (alternative basis only, D-2):** `Capital Employed (Equity+Reserves+Borrowings basis) = Equity Share Capital + Reserves + Borrowings` (year-end stocks).
 - **Average:** `Average Capital Employed = (Opening CE + Closing CE) / 2`.
-- **Approved application ROCE:** `ROCE (%) = EBIT / Average Capital Employed × 100`.
-  - *Display label (exact):* `ROCE (Equity+Reserves+Borrowings basis)` with the D-2/D-3 disclosures attached wherever displayed. It must be visually distinguishable from the original `Total Assets − Current Liabilities` definition.
+- **Application ROCE:** `ROCE (%) = EBIT / Average Capital Employed × 100` (with proposed EBIT above).
 - **Original definition:** `Capital Employed = Total Assets − Current Liabilities` ⇒ **INSUFFICIENT DATA** for this workbook (no CL field). Never substitute `Other Liabilities` (r60) for CL.
-- **Comparison-only variant:** Screener EBIT `= PBT + Interest` (includes Other Income) over the same average CE ⇒ Screener-displayed ROCE. Record/display separately, labelled comparison-only (D-3). The application formula must never be changed to match Screener.
+- **Comparison-only variant:** Screener EBIT `= PBT + Interest` (includes Other Income) over the same average CE ⇒ Screener-displayed ROCE. Record/display separately, labelled comparison-only. The application formula must never be changed to match Screener.
 - Units: EBIT ₹ cr (flow); CE ₹ cr (stock); ROCE %. **Annual only** for this workbook (no quarterly balance sheet). Opening CE required ⇒ **FY2017 = INSUFFICIENT DATA**.
 
 ### C. Required raw inputs
@@ -214,36 +264,40 @@ FY2021: +840.12% with +₹1,161.30 cr absolute (tiny-base warning). FY2020: −9
 |---|---|---|---|---|---|---|---|
 | Derived Operating Profit | — (derived, see §6 derivation note) | P&L sheet formula; verified §10 | ₹ cr | **Derived** | Yes | ✅ derivable, 10/10 yrs | Not a Data Sheet row annually (quarterly r50 *is* stored — different concept, annual derivation applies) |
 | Depreciation | `Depreciation` | Data Sheet r26 | ₹ cr | Stored | Yes | ✅ | Supporting input; P&L charge |
-| Interest | `Interest` | Data Sheet r27 | ₹ cr | Stored | Yes | ✅ | Used in both EBIT variants |
+| Interest | `Interest` | Data Sheet r27 | ₹ cr | Stored | **No** (proposed EBIT) / comparison + V1 only | ✅ | Not subtracted in proposed EBIT; needed for Screener variant & reconciliation |
 | Other Income | `Other Income` | Data Sheet r25 | ₹ cr | Stored | Only for comparison variant + reconciliation | ✅ | Single line, no exceptional split; FY2022 unexplained Δ (D-1) |
 | Profit before tax | `Profit before tax` | Data Sheet r28 | ₹ cr | Stored | Comparison variant + reconciliation | ✅ | — |
 | Equity Share Capital | `Equity Share Capital` | Data Sheet r57 | ₹ cr | Stored (stock) | Yes (open + close) | ✅ | — |
 | Reserves | `Reserves` | Data Sheet r58 | ₹ cr | Stored (stock) | Yes (open + close) | ✅ | — |
 | Borrowings | `Borrowings` | Data Sheet r59 | ₹ cr | Stored (stock) | Yes (open + close) | ✅ | Single-line, composition unverified (D-4) — part of alternative CE by D-2 approval |
 
-**Operating Profit derivation (verified fact, inspection §10–§11):**
-`Operating Profit = Sales − (Raw Material Cost − Change in Inventory + Power and Fuel + Other Mfr. Exp + Employee Cost + Selling and admin + Other Expenses)`, using Data Sheet rows 17–24 (`Sales` r17, `Raw Material Cost` r18, `Change in Inventory` r19, `Power and Fuel` r20, `Other Mfr. Exp` r21, `Employee Cost` r22, `Selling and admin` r23, `Other Expenses` r24). Reconciliation `Operating Profit + Other Income − Depreciation − Interest = PBT` holds exactly (0.00 diff) for all 10 years (§10). No row has been invented; if a future workbook lacks any component row, Operating Profit — and therefore application EBIT/ROCE — is INSUFFICIENT DATA for that dataset (UNRESOLVED mapping per dataset, §12).
+**Operating Profit derivation (verified fact, inspection §10–§11; sheet XML re-verified Phase 2.1):**
+Workbook formula (`Profit & Loss` sheet): `Expenses = SUM('Data Sheet'!r18, 'Data Sheet'!r20:r24, −1×'Data Sheet'!r19)`; `Operating Profit = Sales − Expenses`. Expanded with the same sign convention:
+`Operating Profit = Sales − (Raw Material Cost − Change in Inventory + Power and Fuel + Other Mfr. Exp + Employee Cost + Selling and admin + Other Expenses)`.
+- **Sign convention for `Change in Inventory` (r19) — explicit:** it is **subtracted** inside Expenses (i.e. **added** within the bracket as `Raw Material Cost − Change in Inventory`): a **positive** stored Change in Inventory *reduces* expenses (inventory build-up credited against material cost); a **negative** stored value (e.g. FY2018 −47.43, FY2026 −173.72) *increases* expenses. This convention is verified for **this workbook only** — do not generalise to other formats without re-verifying their formulas (§12 U4).
+- Rows: `Sales` r17, `Raw Material Cost` r18, `Change in Inventory` r19, `Power and Fuel` r20, `Other Mfr. Exp` r21, `Employee Cost` r22, `Selling and admin` r23, `Other Expenses` r24. Reconciliation `Operating Profit + Other Income − Depreciation − Interest = PBT` holds exactly (0.00 diff) for all 10 years (§10). No row has been invented; if a future workbook lacks any component row, Operating Profit — and therefore application EBIT/ROCE — is INSUFFICIENT DATA for that dataset (UNRESOLVED mapping per dataset, §12).
 
 **Screener ROCE recorded separately:** Balance Sheet sheet r24 formula `(PBT + Interest) × 2 / (opening CE + closing CE)`, CE as above; FY2017 blank (no prior year). The engine records this variant distinctly; it is never the application result.
 
 ### D. Period requirements
-Annual only. Minimum: current EBIT flow + opening & closing CE stocks (⇒ first computable year is FY2018 here). Quarterly ROCE is **not defined** for this workbook (no quarterly CE stocks; quarterly Operating Profit r50 exists but averaging quarterly EBIT against annual CE would mix concepts — prohibited). TTM ROCE would require TTM EBIT (sum of 4 quarterly OpProfit−Dep−Int) ÷ average of two TTM-end CE stocks — **UNRESOLVED/not approved** in Phase 2 (§12); do not implement inventively.
+Annual only. Minimum: current EBIT flow + opening & closing CE stocks (⇒ first computable year is FY2018 here). Quarterly ROCE is **not defined** for this workbook (no quarterly CE stocks; quarterly Operating Profit r50 exists but averaging quarterly EBIT against annual CE would mix concepts — prohibited). **Quarterly EBIT (for consistency, flow only):** `Quarterly EBIT = Operating Profit (stored r50) − Depreciation (r45)` — Interest (r46) is **not** subtracted, identically to the annual proposal; e.g. Sep-2026 quarter: 2,410.56 − 177.74 = ₹2,232.82 cr (v1.0's ₹2,223.26 cr wrongly subtracted Interest). Quarterly EBIT alone yields no ROCE without quarterly CE. TTM EBIT (flow) = Σ4 quarters of (r50 − r45) (TTM ending Sep-2026 = ₹8,893.47 cr) — TTM *ROCE* additionally needs TTM-end CE stocks (unavailable quarterly) ⇒ **UNRESOLVED/not approved** (§12); do not implement inventively. Quarterly/TTM EBIT inherits UNKNOWN/UNVERIFIED basis (§3.7).
+
 ### E. Edge cases
 | Case | Behaviour |
 |---|---|
 | EBIT > 0, AvgCE > 0 | VALID % |
-| EBIT < 0 (e.g. FY2020 −46.34) | Negative % shown as-is (operating loss signal); VALID_WITH_WARNING noting Other Income excluded |
+| EBIT < 0 (e.g. FY2020 −40.60 under proposed formula) | Negative % shown as-is (operating loss signal); VALID_WITH_WARNING noting Other Income excluded |
 | AvgCE = 0 | UNDEFINED; show EBIT + CE inputs |
 | AvgCE < 0 (negative capital employed) | NOT_MEANINGFUL — suppress % headline, show inputs; a "return" on negative capital has no economic reading |
 | Missing opening CE (FY2017) | INSUFFICIENT_DATA (both variants) |
 | Missing any component (any year) | INSUFFICIENT_DATA for that year; never zero-fill |
-| Extreme % (tiny AvgCE) | VALID_WITH_WARNING + inputs shown; no threshold in Phase 2 (§13) |
+| Extreme % (tiny AvgCE) | Value shown with inputs; **no automatic extreme-value classification** — trigger UNRESOLVED (§8/§13 W2); manual explanatory note only where documented |
 
 ### F. Validation requirements
 Operating-Profit→PBT reconciliation (§10) must pass or ROCE = VALID_WITH_WARNING/INSUFFICIENT_DATA per §10; CE components same basis/unit/adjacent year-ends; alternative-basis label + D-2/D-3 disclosures mandatory; comparison variant stored separately with its own label.
 
 ### G. Example calculation (§14.3)
-FY2022: EBIT ₹3,690.78 cr ÷ AvgCE ₹11,679.27 cr = **31.60%**; Screener variant ₹3,978.00 cr ⇒ 34.06% (difference = Other Income ₹264.09 cr + Interest treatment per D-3). FY2020: **−0.45%** (negative application EBIT). FY2017: INSUFFICIENT_DATA.
+FY2022 (proposed EBIT): ₹3,713.91 cr ÷ AvgCE ₹11,679.27 cr = **31.80%** (unrounded 31.7991…%); Screener variant ₹3,978.00 cr ⇒ 34.06% (difference = Other Income ₹264.09 cr ⇒ 2.26pp). FY2020: **−0.40%** (proposed EBIT −40.60; negative). FY2017: INSUFFICIENT_DATA. Full before/after table: §14.3.
 
 ### H. Known limitations
 - *Workbook:* original CE definition insufficient-data; `Other Liabilities` undifferentiated (alternative CE = Total Assets − Other Liabilities exactly, which ≠ Total Assets − CL unless Other Liabilities were all current — false in general, inspection §18.3a).
@@ -266,6 +320,7 @@ FY2022: EBIT ₹3,690.78 cr ÷ AvgCE ₹11,679.27 cr = **31.60%**; Screener vari
 - **Approved:** `Total Equity (year-end) = Equity Share Capital + Reserves`; `Average Total Equity = (Opening + Closing)/2`; `ROE (%) = Total PAT / Average Total Equity × 100`.
 - Units: PAT ₹ cr (flow); equity ₹ cr (stock); %. **Annual only.** FY2017 = **INSUFFICIENT DATA** (no FY2016 opening). **Never substitute closing equity** and present it as average ROE (D-5). (Screener's year-end-equity variant, Balance Sheet r23, is a different formula — comparison only if recorded, never the application result.)
 - Mandatory disclosures on every display: total-PAT/total-equity basis; not equivalent to owner-attributable ROE; missing attributable/NCI inputs.
+
 ### C. Required raw inputs
 | Conceptual name | Exact source label | Sheet / row | Unit | Stored/Derived | Mandatory | Available? | Limitations |
 |---|---|---|---|---|---|---|---|
@@ -285,14 +340,14 @@ Annual adjacent year-ends; minimum 2 year-ends ⇒ first value FY2018 here. No q
 | PAT = 0 | 0.00% arithmetically — display inputs; do not confuse with missing (missing ⇒ INSUFFICIENT_DATA, distinct) |
 | AvgEq = 0 | UNDEFINED |
 | AvgEq < 0 | NOT_MEANINGFUL headline; show PAT + opening/closing equity |
-| Tiny positive AvgEq | VALID_WITH_WARNING + inputs; no threshold (§13) |
+| Tiny positive AvgEq | Value shown with inputs; **no automatic extreme/tiny classification** — trigger UNRESOLVED (§10.6, §13-W3); manual note only where documented |
 | Missing opening (FY2017) | INSUFFICIENT_DATA |
 
 ### F. Validation requirements
 Equity = r57+r58 both year-ends; adjacency; total-PAT/total-equity + non-equivalence disclosures mandatory; PBT−Tax reconciliation (§10) as source check.
 
 ### G. Example calculation (§14.4)
-FY2022: ₹2,951.97 cr ÷ ₹11,617.67 cr = **25.41%**. FY2026: **29.15%**. FY2017: INSUFFICIENT_DATA.
+FY2022: ₹2,951.97 cr ÷ ₹11,617.67 cr = **25.41%** (unrounded 25.409311…%). FY2026: **29.15%** (unrounded 29.145456…%). FY2017: INSUFFICIENT_DATA. Full table: §14.4.
 
 ### H. Known limitations
 - *Workbook:* no attributable PAT/equity, no NCI — ratio is whole-enterprise, not owner return.
@@ -301,6 +356,7 @@ FY2022: ₹2,951.97 cr ÷ ₹11,617.67 cr = **25.41%**. FY2026: **29.15%**. FY20
 - *Importer:* must never backfill FY2016 opening from another source/label silently.
 
 ---
+
 ## 8. Borrowings-to-equity (single-line)
 
 ### A. Definition and purpose
@@ -336,13 +392,14 @@ Same year-end for numerator and denominator; annual. No opening balance needed. 
 | Borrowings < 0 | Data anomaly (negative debt stock impossible) ⇒ VALID_WITH_WARNING/INSUFFICIENT_DATA per §10; never ABS() it silently |
 | Borrowings = 0, Equity > 0 | Ratio 0.0000 is a **real** zero (distinct from missing) — display inputs |
 | Missing any input | INSUFFICIENT_DATA |
-| Extreme ratio | Show inputs (tiny-equity effect); **no debt threshold approved** (§13) |
+| Extreme ratio | Show inputs (tiny-equity effect); **no automatic extreme-value classification** — trigger UNRESOLVED (§10.6, §13-W4); no financial debt threshold approved (§13-T4) |
 
 ### F. Validation requirements
 Balance-sheet identity `Equity+Reserves+Borrowings+Other Liabilities = Total (liabilities)` (§10) as source check; exact label + D-4 disclosure mandatory; cross-company comparability warning (reporting structures differ — §H).
 
 ### G. Example calculation (§14.5)
-FY2026: ₹59.83 cr ÷ ₹21,862.76 cr = **0.0027×**. FY2025: **0.0101×** (peak of this window). FY2020: **0.0012×**.
+FY2026: ₹59.83 cr ÷ ₹21,862.76 cr = **0.0027×** (unrounded 0.002737…). FY2025: **0.0101×** (unrounded 0.010071…; peak of this window). FY2020: **0.0012×** (unrounded 0.001232…). Full table: §14.5.
+
 ### H. Known limitations
 - *Workbook:* Borrowings composition unverified (Interest÷Borrowings ranged 3.6%–166.8% — inspection §18.5 — inconsistent with this line being all interest-bearing debt); year-end snapshot misses intra-year peaks; possible debt-like items inside `Other Liabilities` excluded by construction.
 - *Formula:* single-line numerator structurally understates leverage vs total-debt definitions where they differ.
@@ -376,6 +433,7 @@ FY2026: ₹59.83 cr ÷ ₹21,862.76 cr = **0.0027×**. FY2025: **0.0101×** (pea
 | Investing CF (context only) | `Cash from Investing Activity` | Data Sheet r83 | ₹ cr | Stored | No (display context) | ✅ | **Must not be relabelled capex** |
 | Financing CF (context only) | `Cash from Financing Activity` | Data Sheet r84 | ₹ cr | Stored | No | ✅ | — |
 | Capex | — none — | — | — | — | FCF only | ❌ **Unavailable** | No row exists; Net Block+CWIP movements unreliable (disposals/revaluations/depreciation) |
+
 ### D. Period requirements
 Annual; conversion requires OCF and PAT of the **same** annual periods. Cumulative window must be contiguous stated years (gaps ⇒ window invalid unless explicitly redefined and labelled — default: contiguous only). Minimum 1 year for annual conversion display; cumulative needs the full stated window present.
 
@@ -394,7 +452,7 @@ Annual; conversion requires OCF and PAT of the **same** annual periods. Cumulati
 CF identity `r82+r83+r84 = Net Cash Flow` (§10); comparability (same basis/unit/annual concept) gate before any division; window/sums display mandatory for cumulative.
 
 ### G. Example calculations (§14.6)
-FY2026 annual conversion: 6,437.97 ÷ 5,815.76 = **1.107×**. FY2023: **0.588×**. FY2020: **−2.522×** (negative OCF, positive PAT — shown as warning). Cumulative FY2022–FY2026: ΣOCF ₹19,929.01 cr ÷ ΣPAT ₹17,696.84 cr = **1.126×** (both sums positive ⇒ meaningful). Cumulative FY2017–FY2026: **1.190×** (₹27,214.55 ÷ ₹22,877.94 cr).
+FY2026 annual conversion: 6,437.97 ÷ 5,815.76 = **1.107×** (unrounded 1.106987…). FY2023: **0.588×** (unrounded 0.588052…). FY2020: **−2.522×** (unrounded −2.521594…; negative OCF, positive PAT — shown with sign-context warning). Cumulative FY2022–FY2026: ΣOCF ₹19,929.01 cr ÷ ΣPAT ₹17,696.84 cr = **1.126×** (unrounded 1.126134…; both sums positive ⇒ meaningful). Cumulative FY2017–FY2026: **1.190×** (unrounded 1.189554…; ₹27,214.55 ÷ ₹22,877.94 cr). Full tables: §14.6.
 
 ### H. Known limitations
 - *Workbook:* capex unavailable ⇒ no FCF; no OCF breakdown; no quarterly CF block.
@@ -409,28 +467,44 @@ FY2026 annual conversion: 6,437.97 ÷ 5,815.76 = **1.107×**. FY2023: **0.588×*
 ### 10.1 Reconciliation checks (verified exact on this workbook, 10/10 years — inspection §11)
 | # | Identity | Inputs | Failure consequence |
 |---|---|---|---|
-| V1 | Operating Profit + Other Income − Depreciation − Interest = PBT | Derived OpProfit (§6.C), r25, r26, r27, r28 | ROCE/EBIT year ⇒ VALID_WITH_WARNING if diff is display-rounding-scale; else INSUFFICIENT_DATA (derivation unreliable) — never silently adjust |
-| V2 | PBT − Tax = Net profit | r28, r29, r30 | PAT-sourced metrics flagged VALID_WITH_WARNING; repeated/material failure ⇒ INSUFFICIENT_DATA |
-| V3 | Equity + Reserves + Borrowings + Other Liabilities = Total (liabilities) **and** Net Block + CWIP + Investments + Other Assets = Total (assets); both Totals equal | r57–r61, r62–r66 | ROCE-CE / ROE / B-E years flagged; material failure ⇒ INSUFFICIENT_DATA |
-| V4 | OCF + Investing CF + Financing CF = Net Cash Flow | r82–r85 | OCF year flagged VALID_WITH_WARNING; material failure ⇒ INSUFFICIENT_DATA |
-| V5 | Shares (r70) × Face value (r72) = Equity Share Capital (r57) × 10⁷ (₹ cr) | r57, r70, r72 | Unit/basis integrity failure (D-7) ⇒ dataset-level VALID_WITH_WARNING; persistent failure blocks "verified unit" claim |
-| V6 | Quarterly: Sales − Expenses = Operating Profit; OP + OI − Dep − Int = PBT; PBT − Tax = Net profit | r42–r50 | Quarterly variant flagged per same rules |
+| V1 | Operating Profit + Other Income − Depreciation − Interest = PBT | Derived OpProfit (§6.C), r25, r26, r27, r28 | Per deterministic policy §10.4: PASS ⇒ proceed; ROUNDING ⇒ VALID_WITH_WARNING; MISMATCH ⇒ dependent metrics INSUFFICIENT_DATA; NOT_EVALUABLE ⇒ never pass (§10.4) |
+| V2 | PBT − Tax = Net profit | r28, r29, r30 | Per §10.4 (no "repeated/material" discretion) |
+| V3 | Equity + Reserves + Borrowings + Other Liabilities = Total (liabilities) **and** Net Block + CWIP + Investments + Other Assets = Total (assets); both Totals equal | r57–r61, r62–r66 | Per §10.4 for CE/ROE/B-E years |
+| V4 | OCF + Investing CF + Financing CF = Net Cash Flow | r82–r85 | Per §10.4 for OCF year |
+| V5 | Shares (r70) × Face value (r72) = Equity Share Capital (r57) × 10⁷ (₹ cr) | r57, r70, r72 | Per §10.4; failure ⇒ unit claim unverified at dataset level |
+| V6 | Quarterly: Sales − Expenses = Operating Profit; OP + OI − Dep − Int = PBT; PBT − Tax = Net profit | r42–r50 | Per §10.4 (quarterly basis UNKNOWN noted §3.7) |
+
+### 10.4 Deterministic reconciliation policy (v1.1 — technical, not financial)
+1. **Precision retention:** imported values are stored **exactly as in the source** (this workbook: 2 decimal places in ₹ cr) with their source precision recorded per field. No binary-float rounding is introduced silently: arithmetic uses **decimal arithmetic** (exact base-10 representation of the stored decimals) — justified because source values are decimal strings and identities are decimal additions/subtractions; e.g. 4,550.50 − 836.59 = 3,713.91 exactly in decimal, whereas binary float can yield 3713.909999…. (A future implementation choosing another representation must justify equivalence to decimal at source precision.)
+2. **Difference:** `diff = LHS − RHS` computed in decimal from stored values + stated derivation, at full precision (no rounding before comparison).
+3. **Display separation:** display rounding (e.g. 2dp) happens **only at presentation**, after status classification; a displayed "0.00" can never turn a mismatch into a pass. Results record both unrounded and display-rounded values (§14).
+4. **ROUNDING classification:** `|diff| ≤ bound`, where `bound` is derived **mechanically from source precision**: for an identity summing/subtracting `k` independently rounded source values each with unit-in-last-place `u` (here u = ₹0.01 cr), a correctly assembled source can differ by at most `k × u/2` from the stored total **if** each input was rounded to nearest — *but this workbook's stored values reconcile to 0.00 exactly (10/10 yrs, V1–V4)*, so the operative rule is stricter: `diff = 0.00` at source precision ⇒ **PASS**; `0 < |diff| ≤ k×u/2` ⇒ **ROUNDING** (still usable, flagged); `|diff| > k×u/2` ⇒ **MISMATCH**. This bound is a **data-integrity (technical) tolerance**, computed from precision — it is **not** a financial quality threshold (§13) and must never be widened by judgement. (If a future source stores more precision, u and k change mechanically; the rule does not.)
+5. **MISMATCH consequence:** every metric depending on the failed identity for that period ⇒ `INSUFFICIENT_DATA` with reason code `RECONCILIATION_MISMATCH` (§10.5); the failed inputs, diff, identity and formula version are recorded against the result (§11). Never silently adjust an input to force a pass.
+6. **Missing input ⇒ `NOT_EVALUABLE`** (distinct status, §10.5): a reconciliation that cannot be evaluated is **never reported as passed**; dependent metrics ⇒ `INSUFFICIENT_DATA` with reason `RECONCILIATION_NOT_EVALUABLE` (or their own missing-input reason).
+7. **ROUNDING consequence:** dependent metrics remain calculable ⇒ `VALID_WITH_WARNING` with `RECONCILIATION_ROUNDING` recorded and the exact diff shown.
 
 ### 10.2 Consistency gates (any failure ⇒ result not shown as VALID)
 Period adjacency & concept purity (§3.2); same dataset/basis/unit for all inputs in one calculation; opening-stock presence for averages (§3.4); denominator sign/zero rules per metric (§§4–9.E); mandatory labels/disclosures present (D-2 alternative-CE label, D-3 comparison-only marking, D-4 label+disclosure, D-5 total-PAT/non-equivalence disclosure, D-1 basis tag, D-7 unit tag).
+
 ### 10.3 Invalid vs usable-with-warning
-- **Invalid (INSUFFICIENT_DATA / UNDEFINED / NOT_MEANINGFUL):** missing input or opening stock; division by zero; negative-denominator headline ratios; cross-concept mixing; failed material reconciliation (V1–V4 material); basis mixing.
-- **Usable with warning (VALID_WITH_WARNING):** tiny-base % (§§4–5), negative EBIT/PAT/OCF signals, Screener-only D-1 cells inside source data (carried at dataset level, not per-metric), rounding-scale reconciliation diffs, negative Sales/Borrowings anomalies.
+- **Invalid (INSUFFICIENT_DATA / UNDEFINED / NOT_MEANINGFUL):** missing input or opening stock; division by zero; negative-denominator headline ratios; cross-concept mixing; reconciliation MISMATCH/NOT_EVALUABLE (§10.4); basis mixing.
+- **Usable with warning (VALID_WITH_WARNING):** negative EBIT/PAT/OCF signals, Screener-only D-1 cells (dataset level), reconciliation ROUNDING (§10.4), negative Sales/Borrowings anomalies. **Automatic tiny-base/extreme-value warnings are NOT in this list** — their triggers are unresolved (§8), so no automatic classification may be emitted; see §10.6.
 Warnings must travel with the result into every display (§11).
+
+### 10.5 Reason codes (v1.1)
+`MISSING_INPUT` · `MISSING_OPENING_BALANCE` · `RECONCILIATION_MISMATCH` · `RECONCILIATION_NOT_EVALUABLE` · `RECONCILIATION_ROUNDING` · `DIVISION_BY_ZERO` · `NEGATIVE_DENOMINATOR` · `CROSS_CONCEPT` · `BASIS_UNVERIFIED` · `WARNING_TRIGGER_UNRESOLVED` (§10.6). Statuses (§3.8) + reason codes together determine display; neither alone suffices.
+
+### 10.6 Warning-trigger separation (v1.1 — P1)
+Mathematical calculation is **independent** of warning classification: a result's value/status never depends on an unapproved warning rule. Tiny-base, extreme-ROCE/ROE/leverage and similar warnings are specified as **warning slots with UNRESOLVED triggers** (W1–W4, §13): until a trigger is separately approved, the engine must emit **no automatic warning classification** for them (status unaffected; reason `WARNING_TRIGGER_UNRESOLVED` recorded only if a slot is displayed as empty). A **manually documented** explanatory note on a specific worked example (e.g. FY2021 PAT, §5.E) is permitted and must be labelled *manual example note — not an automatic rule*. No example may be generalised into a trigger.
 
 ---
 
 ## 11. Source traceability requirements
 
 Every future metric result must be traceable to **all** of the following (information requirement only — no database design in Phase 2):
-workbook identity (company, file name) + workbook version/file hash where available · worksheet (`Data Sheet`) · source label(s) · source row/field · reporting period + period concept (annual/quarter/TTM) · statement basis (per-dataset, D-1) · unit (D-7) · raw input values as imported · transformation/derivation applied (e.g. Operating Profit derivation, averaging, summing) · **formula version** (this dictionary + Decision Log IDs D-2…D-5 as version anchors) · calculated value · validation status (§3.8) · warnings & limitations attached.
+workbook identity (company, file name) + workbook version/file hash where available · worksheet (`Data Sheet`) · source label(s) · source row/field · reporting period + period concept (annual/quarter/TTM) · **dataset version** used for the calculation (restatement reproducibility, §3.5) · separated basis fields: `statement_basis`, `basis_verification_status`, `evidence_scope`, `evidence_reference` (§3.7; never a single `basis` value) · unit (D-7) · raw input values as imported (source precision retained, §10.4) · transformation/derivation applied (e.g. Operating Profit derivation, averaging, summing) · **exact specification version — `MD-VALUE v1.1`** — plus the Decision Log IDs it implements (D-1…D-8 anchors), recorded on **every** result · calculated value: **unrounded value and display-rounded value both recorded** (§10.4 item 3) · validation status (§3.8) + reason codes (§10.5) · warnings & limitations attached (including any `WARNING_TRIGGER_UNRESOLVED` slots, §10.6) · for ROCE: the §6.A mandatory disclosure and **D-3-pending flag** (`proposed-EBIT pending explicit approval`) while the D-3 correction remains unapproved · for restated inputs: restatement provenance (source document, location, date/context, superseded value — §3.5).
 
-Rules: a result lacking any element is incomplete and must not present as VALID; derived Operating Profit must retain its component inputs in the trace; comparison-only Screener variants (§6) must be traceable **separately** from application results; restated inputs must trace to the restated source (§3.5).
+Rules: a result lacking any element is incomplete and must not present as VALID; derived Operating Profit must retain its component inputs in the trace; comparison-only Screener variants (§6) must be traceable **separately** from application results; restated inputs must trace to the restated source (§3.5); quarterly/TTM results must carry `statement_basis=UNKNOWN`, `basis_verification_status=UNVERIFIED` until U12 is resolved (§3.7).
 
 ---
 
@@ -449,23 +523,39 @@ Rules: a result lacking any element is incomplete and must not present as VALID;
 | U9 | Display conventions (rounding, % vs pp, tiny-base flag presentation) | **Unresolved** — Phase 3 presentation decision; must not alter values/statuses defined here. |
 | U10 | FY2022 D-1 source quirks (Other Income Δ33.33; Sales presentation) | Carried as dataset-level VALID_WITH_WARNING context (Decision Log D-1); no metric-level adjustment approved. |
 | U11 | Price/share-count fields (r70–r72, r90, r93) | Recorded for traceability/unit check (V5) only; **no per-share metric** in Phase 2 (D-6 scope). |
+| U12 | Quarterly statement basis (Jun-2024–Sep-2026) | **UNKNOWN / UNVERIFIED** (§3.7). Phase 1B evidence is annual-only; resolution requires the discriminating SA-vs-CO comparison repeated on quarterly fields (r42 Sales, r47 PBT, r49 Net profit, r50 Operating Profit, …) against Screener SA/CO quarterly pages and/or audited quarterly results, incl. JV-line absence per quarter. Separate investigation task; blocks any verified-basis claim for quarterly/TTM metrics. |
+| U13 | D-3 correction approval | **Proposed, not approved** (§6.B). Explicit user approval (and a Decision Log amendment) is required before the corrected EBIT formula becomes the approved D-3. Until then ROCE outputs carry the D-3-pending disclosure. |
+| U14 | TTM ratio calculations (TTM ROCE/ROE/conversion) | **Blocked**: (i) no quarterly balance-sheet/CF block exists for TTM-end stocks or TTM OCF (U1/U3); (ii) quarterly basis UNVERIFIED (U12); (iii) no approved TTM averaging/stock rule. TTM *flows* (and TTM EBIT flow, §6.D) are computable per §3.5a; TTM *ratios* are not. |
+| U15 | Warning-trigger rules (W1–W4, §13) | **UNRESOLVED**: no automatic tiny-base/extreme-value classification may be emitted until separately approved (§10.6). Manual example notes (e.g. FY2021) are not rules. |
 
 **Global limitations:** single-company, single-workbook evidence base; Screener-export semantics (labels/aggregations) taken as inspected — a different source format reopens mapping verification (U4).
 
 ---
+
 ## 13. Thresholds deliberately left unapproved
 
-**No financial threshold is invented, selected, recommended, or approved in Phase 2.** The following future rulebook items are recorded **only** as needing separate research + explicit approval. Each remains **UNAPPROVED**:
+**No financial threshold is invented, selected, recommended, or approved in Phase 2.** Two distinct families are recorded below, both **UNAPPROVED** and both requiring separate research + explicit approval:
+
+**Family W — warning triggers (classification rules, §10.6).** These decide *data-quality/interpretation caution flags*, not investment quality. Until approved, **no automatic classification** may be emitted; calculation and VALID status are unaffected:
+
+| # | Warning trigger UNRESOLVED | Applies to | Evidence needed before approval |
+|---|---|---|---|
+| W1 | Tiny-base growth-% flag | §§4–5 growth (exemplar FY2021 PAT +840.12% — manual note only) | Distribution research; base-size vs absolute-change rule decision |
+| W2 | Extreme ROCE/ROE value flag (tiny denominator) | §§6–7.E | Empirical tail behaviour across future workbook universe |
+| W3 | Tiny-denominator ROE/ROCE flag | §§6–7.E | As W2 |
+| W4 | Extreme leverage-ratio flag | §8.E | As W2 + debt-composition verification (U8) |
+
+**Family T — financial quality thresholds.** These would express *investment* judgement; none exists in Phase 2:
 
 | # | Future rule needing a threshold | Why it may be useful | Evidence needed before approval |
 |---|---|---|---|
-| T1 | Tiny-base warning trigger for growth % (§§4–5) | Suppress/flag misleading % (cf. FY2021 +840.12%) | Distribution research across companies/sectors; decision on absolute-change-based vs base-size rule |
 | T2 | ROCE quality bands | Interpretation aids | Sector-wise return distributions; CE-definition comparability research (D-2 caveat) |
 | T3 | ROE quality bands | Interpretation aids | Owner-attributable vs total-PAT comparability research (D-5) |
 | T4 | Borrowings-to-equity leverage bands | Leverage judgement | Debt-composition verification (U8) + sector capital-structure evidence |
-| T5 | Revenue/PAT growth quality bands | Trend judgement | Cycle/sector growth distributions; base-effect handling (T1) |
+| T5 | Revenue/PAT growth quality bands | Trend judgement | Cycle/sector growth distributions; base-effect handling (W1) |
 | T6 | Cash-conversion acceptability band | Earnings-quality judgement | Multi-year conversion distributions; working-capital cycle evidence |
-| T7 | Extreme-value/outlier flag cut-offs (§§4–9.E) | Data-quality & interpretation flags | Empirical tail behaviour across the future universe of workbooks |
+
+(The §10.4 reconciliation bound is a **technical data-integrity tolerance derived from source precision**, in neither family — it is not a financial threshold and needs no quality approval.)
 
 Until approved through a separate task, the engine displays values, absolute companions, sign-context labels and validation statuses — **never GOOD/BAD verdicts**.
 
@@ -473,58 +563,100 @@ Until approved through a separate task, the engine displays values, absolute com
 
 ## 14. Example calculation appendix (actual National Aluminium values)
 
-All examples computed from `data/extracted/NATIONAL_ALUMINIUM_annual.csv` (₹ crore) and independently re-checked for this dictionary (temporary calculation, no project files modified). Operating Profit derived per §6.C; reconciliation V1 = 0.00 for all 10 years.
+All examples computed from `data/extracted/NATIONAL_ALUMINIUM_annual.csv` (₹ crore) and `…_quarterly.csv`, and independently re-calculated cold in Phase 2.1 (temporary script, deleted; no project files modified by the calculation). Operating Profit derived per §6.C; reconciliation V1 diff = 0.00 for all 10 years (§10.4 PASS). **v1.1 recording rule:** every example below records period(s), input mapping, formula, inputs, **unrounded result**, **display-rounded result**, status/reason codes, warnings and limitations. Decimal arithmetic at source precision (§10.4). `MD-VALUE v1.1`.
 
 ### 14.1 Revenue growth (§4)
-- FY2022: Sales FY2021 8,955.79 → FY2022 14,214.58. ((14,214.58−8,955.79)/8,955.79)×100 = **+58.72%**; absolute **+₹5,258.79 cr**. Status: VALID (FY2022-Sales presentation caveat at dataset level, U10).
-- FY2020: 11,499.32 → 8,471.84 ⇒ **−26.33%**; absolute −₹3,027.48 cr. Status: VALID (real decline).
-- CAGR FY2017→FY2026: ((17,843.05/7,543.04)^(1/9)−1)×100 = **+10.04%/yr** (n = 9 intervals; both endpoints > 0). Status: VALID_WITH_WARNING (path includes FY2020 collapse).
+- **FY2022:** inputs Sales FY2022 ₹14,214.58 cr, Sales FY2021 ₹8,955.79 cr (r17). Formula §4.B. Unrounded **+58.719443…%** ⇒ display **+58.72%**; absolute +₹5,258.79 cr. Status: VALID (FY2022-Sales presentation caveat carried at dataset level, U10).
+- **FY2020:** Sales 11,499.32 → 8,471.84. Unrounded **−26.327470…%** ⇒ display **−26.33%**; absolute −₹3,027.48 cr. Status: VALID (real decline).
+- **Sales CAGR FY2017→FY2026:** endpoints 7,543.04 → 17,843.05, n = 9 consecutive intervals, both > 0, no missing/≤0 intervening year. Unrounded **10.039084…%/yr** ⇒ display **+10.04%/yr**. Status: VALID; path qualification (§4.B): window contains the FY2020 collapse — endpoint CAGR only, not monotonic growth. (v1.0 carried VALID_WITH_WARNING; v1.1: path qualification is narrative, no automatic warning — §10.6.)
 
 ### 14.2 Profit growth — total PAT (§5)
-- FY2021: PAT FY2020 138.23 → FY2021 1,299.53 ⇒ **+840.12%**; absolute **+₹1,161.30 cr**. Status: **VALID_WITH_WARNING — tiny base** (no threshold; §13-T1). Label: total PAT growth.
-- FY2020: 1,732.40 → 138.23 ⇒ **−92.02%**; absolute −₹1,594.17 cr.
-- PAT CAGR FY2017→FY2026: ((5,815.76/668.53)^(1/9)−1)×100 = **+27.17%/yr**. VALID_WITH_WARNING (near-zero FY2020 inside window).
+- **FY2021:** PAT 138.23 → 1,299.53. Unrounded **+840.121537…%** ⇒ display **+840.12%**; absolute +₹1,161.30 cr. Status: VALID; **manual example note** (small FY2020 base distorts % — §5.E) — **not** an automatic VALID_WITH_WARNING (trigger W1 UNRESOLVED, §13). Label: total PAT growth.
+- **FY2020:** 1,732.40 → 138.23. Unrounded **−92.020896…%** ⇒ display **−92.02%**; absolute −₹1,594.17 cr. Status: VALID (real collapse to near-zero base).
+- **PAT CAGR FY2017→FY2026:** endpoints 668.53 → 5,815.76, n = 9. Unrounded **27.170766…%/yr** ⇒ display **+27.17%/yr**. Status: VALID with path qualification (FY2020 near-zero inside window; endpoints both > 0 — §4.B path rules).
 
-### 14.3 ROCE (§6) — application (alternative CE basis) + Screener comparison
-Derived Operating Profit & EBIT (₹ cr): FY2022 OpProfit 4,550.50, EBIT 3,690.78 (= 4,550.50 − 836.59 − 23.13); FY2020 OpProfit 489.23, EBIT **−46.34**; FY2026 OpProfit 7,946.78, EBIT 7,101.62.
+### 14.3 ROCE (§6) — application (alternative CE basis) + Screener comparison — CORRECTED (proposed EBIT)
+Derived Operating Profit, **proposed EBIT** (= OpProfit − Depreciation; v1.0 wrongly subtracted Interest a second time) and Screener EBIT (PBT + Interest), ₹ cr:
+
+| FY | OpProfit | Depreciation | **Proposed EBIT** | v1.0 EBIT (wrong) | Interest | Screener EBIT |
+|---|---|---|---|---|---|---|
+| 2017 | 1,079.65 | 480.36 | 599.29 | 596.60 | 2.69 | 967.41 |
+| 2018 | 1,397.45 | 480.40 | 917.05 | 915.10 | 1.95 | 2,040.78 |
+| 2019 | 2,892.53 | 476.10 | 2,416.43 | 2,414.05 | 2.38 | 2,742.30 |
+| 2020 | 489.23 | 529.83 | **−40.60** | −46.34 | 5.74 | 231.98 |
+| 2021 | 1,782.82 | 605.82 | 1,177.00 | 1,169.92 | 7.08 | 1,323.60 |
+| 2022 | 4,550.50 | 836.59 | **3,713.91** | 3,690.78 | 23.13 | 3,978.00 |
+| 2023 | 2,450.07 | 715.80 | 1,734.27 | 1,721.35 | 12.92 | 1,967.91 |
+| 2024 | 2,872.91 | 749.65 | 2,123.26 | 2,106.05 | 17.21 | 2,800.78 |
+| 2025 | 7,564.64 | 727.58 | 6,837.06 | 6,778.09 | 58.97 | 7,194.07 |
+| 2026 | 7,946.78 | 745.36 | 7,201.42 | 7,101.62 | 99.80 | 7,867.25 |
+
 CE (Eq+Res+Borr, year-end ₹ cr): FY2021 10,726.81; FY2022 12,631.74 ⇒ AvgCE FY2022 = 11,679.27.
-- FY2022 application ROCE: 3,690.78 / 11,679.27 ×100 = **31.60%**. Screener variant EBIT (PBT 3,954.87 + Interest 23.13 = 3,978.00) ⇒ **34.06%** (comparison only; gap = Other Income effect).
-- FY2020: AvgCE (10,551.30+10,000.38)/2 = 10,275.84; −46.34/10,275.84 = **−0.45%** (Screener variant +2.26% — sign divergence explained by D-3).
-- FY2026: AvgCE (18,227.50+21,922.59)/2 = 20,075.04; 7,101.62/20,075.04 = **35.38%** (Screener 39.19%).
-- FY2017: **INSUFFICIENT_DATA** (no opening CE). Original `Total Assets − CL` ROCE: **INSUFFICIENT_DATA** all years (D-2).
+
+Application ROCE = Proposed EBIT ÷ AvgCE ×100 (unrounded ⇒ display); Screener variant comparison-only:
+
+| FY | AvgCE ₹cr | Proposed ROCE (unrounded ⇒ display) | v1.0 ROCE (wrong) | Screener ROCE (comparison) |
+|---|---|---|---|---|
+| 2018 | 10,403.34 | 8.814958…% ⇒ **8.82%** | 8.80% | 19.62% |
+| 2019 | 10,550.55 | 22.903356…% ⇒ **22.90%** | 22.88% | 25.99% |
+| 2020 | 10,275.84 | −0.395102…% ⇒ **−0.40%** | −0.45% | +2.26% |
+| 2021 | 10,363.59 | 11.357063…% ⇒ **11.36%** | 11.29% | 12.77% |
+| 2022 | 11,679.27 | 31.799148…% ⇒ **31.80%** | 31.60% | 34.06% |
+| 2023 | 12,987.40 | 13.353481…% ⇒ **13.35%** | 13.25% | 15.15% |
+| 2024 | 14,005.55 | 15.160133…% ⇒ **15.16%** | 15.04% | 20.00% |
+| 2025 | 16,447.77 | 41.568310…% ⇒ **41.57%** | 41.21% | 43.74% |
+| 2026 | 20,075.04 | 35.872497…% ⇒ **35.87%** | 35.38% | 39.19% |
+
+- FY2022 proof: 3,713.91 / 11,679.27 = 31.799148…% ⇒ **31.80%**. Screener gap 3,978.00 − 3,713.91 = **₹264.09 cr = Other Income exactly** (2.26pp). Status: VALID* — *pending D-3 approval (U13); mandatory §6.A disclosure + D-3-pending flag required on every display.
+- FY2020: −40.60 / 10,275.84 ⇒ **−0.40%** (negative application EBIT; Screener variant +2.26% — sign divergence fully explained by the ₹272.58 cr Other Income exclusion). Status: VALID_WITH_WARNING (negative EBIT signal, §6.E).
+- FY2017: **INSUFFICIENT_DATA** (no opening CE, reason `MISSING_OPENING_BALANCE`). Original `Total Assets − CL` ROCE: **INSUFFICIENT_DATA** all years (D-2).
+- Identity check (all 10 yrs): Proposed EBIT = PBT + Interest − Other Income exactly (diff 0.00).
 
 ### 14.4 ROE — total PAT / average total equity (§7)
-Total Equity year-end (₹ cr): FY2021 10,680.70; FY2022 12,554.64 ⇒ AvgEq FY2022 = 11,617.67.
-- FY2022: 2,951.97 / 11,617.67 ×100 = **25.41%**. FY2026: 5,815.76 / 19,954.26 = **29.15%**. FY2020: 138.23 / 10,236.29 = **1.35%**.
-- FY2017: **INSUFFICIENT_DATA** (D-5). Disclosures (total basis, non-equivalence) apply to every value above.
+Total Equity year-end (₹ cr): FY2021 10,680.70; FY2022 12,554.64 ⇒ AvgEq FY2022 = 11,617.67. Formula §7.B (PAT r30 ÷ AvgEq r57+r58).
+- **FY2022:** 2,951.97 / 11,617.67 ⇒ unrounded **25.409312…%** ⇒ display **25.41%**. Status: VALID.
+- **FY2026:** 5,815.76 / 19,954.26 ⇒ unrounded **29.145456…%** ⇒ display **29.15%**. Status: VALID.
+- **FY2020:** 138.23 / 10,236.29 ⇒ unrounded **1.350392…%** ⇒ display **1.35%**. Status: VALID (near-zero PAT — values shown, no automatic tiny-value flag, §13-W3).
+- FY2017: **INSUFFICIENT_DATA** (no FY2016 opening, reason `MISSING_OPENING_BALANCE`, D-5). Disclosures (total basis, non-equivalence to owner-attributable ROE) apply to every value above.
+
 ### 14.5 Borrowings-to-equity (single-line) (§8)
-- FY2026: 59.83 / 21,862.76 = **0.0027×**. FY2025: 181.74 / 18,045.76 = **0.0101×**. FY2020: 12.31 / 9,988.07 = **0.0012×**.
-- Status: VALID arithmetically (equity > 0) with mandatory D-4 composition disclosure. Label exactly `Borrowings-to-equity (single-line)`.
+Formula §8.B (Borrowings r59 ÷ Total Equity r57+r58, same year-end).
+- **FY2026:** 59.83 / 21,862.76 ⇒ unrounded **0.002737…×** ⇒ display **0.0027×**. Status: VALID.
+- **FY2025:** 181.74 / 18,045.76 ⇒ unrounded **0.010071…×** ⇒ display **0.0101×** (peak of this window). Status: VALID.
+- **FY2020:** 12.31 / 9,988.07 ⇒ unrounded **0.001232…×** ⇒ display **0.0012×**. Status: VALID.
+- Mandatory D-4 disclosure (Borrowings composition unverified) applies to every value. Label exactly `Borrowings-to-equity (single-line)`.
 
 ### 14.6 Operating cash flow & cash conversion (§9)
 OCF (₹ cr): FY2020 −348.56; FY2022 4,049.61; FY2023 908.24; FY2026 6,437.97.
-- Annual: FY2026 6,437.97/5,815.76 = **1.107×**; FY2023 908.24/1,544.49 = **0.588×**; FY2020 −348.56/138.23 = **−2.522×** (PAT > 0 ⇒ ratio shown as negative warning).
-- Cumulative FY2022–FY2026 (5 yrs): ΣOCF 19,929.01 ÷ ΣPAT 17,696.84 = **1.126×** (ΣPAT > 0 ⇒ meaningful; window+sums displayed).
-- Cumulative FY2017–FY2026 (10 yrs): 27,214.55 ÷ 22,877.94 = **1.190×**.
+- **Annual FY2026:** 6,437.97/5,815.76 ⇒ unrounded **1.106987…×** ⇒ display **1.107×**. Status: VALID.
+- **Annual FY2023:** 908.24/1,544.49 ⇒ unrounded **0.588052…×** ⇒ display **0.588×**. Status: VALID.
+- **Annual FY2020:** −348.56/138.23 ⇒ unrounded **−2.521594…×** ⇒ display **−2.522×** (PAT > 0 ⇒ ratio shown as negative sign-context warning). Status: VALID_WITH_WARNING.
+- **Cumulative FY2022–FY2026 (5 yrs):** ΣOCF 19,929.01 ÷ ΣPAT 17,696.84 ⇒ unrounded **1.126134…×** ⇒ display **1.126×** (ΣPAT > 0 ⇒ meaningful; window+sums displayed). Status: VALID.
+- **Cumulative FY2017–FY2026 (10 yrs):** 27,214.55 ÷ 22,877.94 ⇒ unrounded **1.189554…×** ⇒ display **1.190×**. Status: VALID.
 
-### 14.7 Period-concept illustration (no mixing)
-TTM (Dec-2025…Sep-2026 quarters, P&L col L definition): Sales ₹20,465.59 cr; PAT ₹7,156.20 cr — computed from `…_quarterly.csv` (r1: 4,730.95+5,012.82+5,302.38+5,419.44). Sep-2026 single-quarter Sales ₹5,419.44 cr ≠ TTM ≠ FY2026 annual ₹17,843.05 cr. Quarterly YoY illustration: Sep-2026 Sales vs Sep-2025 (4,292.34) = **+26.26%** (same-quarter concept only). Quarterly EBIT Sep-2026 (stored OpProfit r50): 2,410.56 − 177.74 − 9.56 = ₹2,223.26 cr (flow only — no stock to average against; cf. U1).
+### 14.7 Period-concept illustration (no mixing) + corrected quarterly/TTM EBIT
+TTM ending 30 Sep 2026 = Dec-2025 + Mar-2026 + Jun-2026 + Sep-2026 quarters, from stored quarterly Data Sheet rows 41–50 only (§3.5a — never P&L col L / cached values): Sales ₹20,465.59 cr (r42); PAT ₹7,156.20 cr (r49); Operating Profit ₹9,646.83 cr (r50); Depreciation ₹753.36 cr (r45); Other Income ₹812.23 cr (r44); Interest ₹102.51 cr (r46); PBT ₹9,603.19 cr (r47). Sep-2026 single-quarter Sales ₹5,419.44 cr ≠ TTM ≠ FY2026 annual ₹17,843.05 cr — concepts never mixed.
+- Quarterly YoY illustration: Sep-2026 Sales vs Sep-2025 (4,292.34) ⇒ unrounded **+26.258405…%** ⇒ display **+26.26%** (same-quarter concept only). Basis: `statement_basis=UNKNOWN`, `basis_verification_status=UNVERIFIED` (§3.7/U12) — reason `BASIS_UNVERIFIED` recorded.
+- **Quarterly EBIT Sep-2026 (corrected, flow only):** stored Operating Profit r50 2,410.56 − Depreciation r45 177.74 = **₹2,232.82 cr** (v1.0's ₹2,223.26 cr wrongly subtracted Interest 9.56). No ROCE — no quarterly CE stocks (U1).
+- **TTM EBIT ending 30 Sep 2026 (flow only):** ₹9,646.83 − ₹753.36 = **₹8,893.47 cr** (v1.0 would have given ₹8,790.96 cr). No TTM ROCE — blocked (U14). Basis UNVERIFIED (U12).
 
 ---
 
-## 15. Phase 2 completion checklist
+## 15. Phase 2.1 completion checklist
 
-- [x] All six metrics present (§§4–9), each with A–H structure (§5 of Phase 2 brief)
-- [x] Every raw input mapped to exact label/sheet/row or marked unavailable/UNRESOLVED (§12) — **no row invented** (Operating Profit derivation is inspection-verified formulas, §6.C)
-- [x] D-1…D-8 respected in substance (§2.1)
-- [x] Standalone basis scoped to this workbook only; annual/quarterly/TTM distinct (§§3.2, 3.7)
-- [x] Missing ≠ zero; zero/negative-denominator behaviour specified per metric
-- [x] FY2017 ROE **and** ROCE average limitations explicit (§§6.B, 7.B)
-- [x] Alternative CE basis labelled; total-PAT limitations explicit; Borrowings label exact (D-4)
-- [x] OCF ≠ Investing CF ≠ capex; conversion = supporting analysis (§9)
-- [x] Examples use actual extracted values and were independently re-checked (§14; V1–V6 verified §10.1)
-- [x] **No thresholds invented or approved** (§13)
-- [x] **No code, importer, schema, tests, or UI created**; only this file created
-- [x] No existing file modified; nothing staged/committed/pushed by this task
+- [x] All six metrics present (§§4–9), each with A–H structure
+- [x] Every raw input mapped to exact label/sheet/row or marked unavailable/UNRESOLVED (§12) — **no row invented** (Operating Profit derivation is workbook-formula-verified, §6.C; `Change in Inventory` sign convention explicit, this workbook only)
+- [x] **P0 EBIT/ROCE error corrected as a proposal** (§6.B): `EBIT = Operating Profit − Depreciation`; FY2022 ROCE **31.80%** (v1.0: 31.60%); all EBIT/ROCE/quarterly/TTM EBIT references corrected (§14.3, §14.7). D-3 flagged **FORMAL REVIEW REQUIRED**; Decision Log unchanged (U13)
+- [x] D-1…D-8 respected; D-3 conflict reported, not silently resolved (§§1.4, 2.1)
+- [x] Basis model separated (`statement_basis` / `basis_verification_status` / `evidence_scope` / `evidence_reference`, §3.7); annual VERIFIED scoped FY2017–FY2026; **quarterly UNKNOWN/UNVERIFIED** (U12); TTM inherits quarterly status
+- [x] Deterministic reconciliation policy (§10.4): decimal arithmetic at source precision, mechanical ROUNDING bound, distinct `NOT_EVALUABLE`, reason codes (§10.5); no "material"/discretionary language remains
+- [x] Calculation independent of warning classification (§10.6); automatic tiny-base/extreme warnings removed — triggers recorded UNRESOLVED (W1–W4, §13); FY2021 note manual-only
+- [x] CAGR path rules (§4.B); TTM construction from stored quarterly rows only (§3.5a); restatement selection/preservation/provenance/reproducibility (§3.5)
+- [x] One canonical ROCE name + optional short label + mandatory disclosure (§6.A); MVP vs defined vs blocked distinguished (§1.5)
+- [x] All §14 examples independently re-calculated: unrounded + display values, periods, mappings, statuses/reasons, limitations recorded; irreproducible items: none found
+- [x] Spec version `MD-VALUE v1.1` recorded per result (§11); D-3-pending flag on ROCE
+- [x] **No financial thresholds invented or approved** (§13); §10.4 bound is a precision-derived technical tolerance only
+- [x] **No code, importer, schema/database, migrations, calculation engine, tests, or UI created**; Phase 3 not started
+- [x] Only `docs/METRIC_DICTIONARY.md` modified and `docs/research/PHASE2_METRIC_DICTIONARY_CORRECTION_REPORT.md` created; Decision Log, workbook, CSVs and Phase 1/1B docs untouched; nothing staged/committed/pushed by this task
 
-**Phase 2 design only. Phase 3 is not authorized by this task.**
+**Phase 2.1 design correction only. This dictionary (MD-VALUE v1.1) is NOT approved or frozen — it awaits independent re-audit and, for §6, explicit user approval of the proposed D-3 correction. Phase 3 is not authorized by this task.**
