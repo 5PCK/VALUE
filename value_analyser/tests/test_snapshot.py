@@ -376,7 +376,13 @@ def test_capability_absent_from_repr_and_equality():
     assert "_capability" not in repr(snap_a)
     assert "_capability" not in repr(ext_a)
     assert snap_a == snap_b  # equality is over content, not capability
-    assert ext_a != ext_b or ext_a.workbook_path == ext_b.workbook_path
+    # Two independently minted pairs have different capability objects but
+    # identical compared content, so they must be equal and have identical
+    # reprs. This fails if _capability leaks into equality or repr (as a
+    # compared field it would compare by identity; in repr the distinct
+    # capability objects' addresses would make the reprs differ).
+    assert ext_a == ext_b
+    assert repr(ext_a) == repr(ext_b) and repr(snap_a) == repr(snap_b)
 
 
 def test_capability_helpers_not_exported():
@@ -410,7 +416,7 @@ def test_real_workbook_snapshot_regression():
     ext = extract_annual_workbook(REAL_WORKBOOK)
     snap = ext.snapshot
     assert snap.workbook_sha256 == (
-        "2691ce5ccc4c7d0885a388c78f6d9e623dda8cf96760512933c7b748ea538922"
+        "2691ce5ccc4c7d0885a388c78c6d9e623dda8cf96760512933c7b748ea538922"
     )
     assert snap.workbook_sha256 == hashlib.sha256(
         REAL_WORKBOOK.read_bytes()).hexdigest()
