@@ -1,0 +1,69 @@
+import pytest
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from value_analyser.importer.workbook_reader import ANNUAL, CellObservation, WorkbookExtraction, extract_annual_workbook
+from value_analyser.recon import run_all_reconciliations
+from value_analyser.recon.results import ReconOutcome, V3Aggregate
+from value_analyser.recon.runner import Order
+
+P=date(2024,3,31); P2=date(2023,3,31)
+def obs(c,v,period=P,block="profit & loss"):
+    return CellObservation(period_end=period,period_concept=ANNUAL,concept=c,source_sheet="Data Sheet",source_row=1,source_column=2,source_coordinate="B1",source_label_raw=c,source_label_normalized=c.casefold(),block=block,value=Decimal(v) if v is not None else None,raw_source_value=str(v) if v is not None else None,source_formula=None,raw_cell_type="numeric" if v is not None else "blank",reason_code=None)
+def all_obs(period):
+    return [
+        obs("Sales","190",period),obs("Raw Material Cost","100",period),obs("Change in Inventory","10",period),obs("Power and Fuel","5",period),
+        obs("Other Mfr. Exp","5",period),obs("Employee Cost","0",period),obs("Selling and admin","0",period),obs("Other Expenses","0",period),
+        obs("Other Income","10",period),obs("Depreciation","5",period),obs("Interest","3",period),obs("Profit before tax","102",period),obs("Tax","20",period),obs("Net profit","82",period),
+        obs("Equity Share Capital","5",period,"balance sheet"),obs("Reserves","150",period,"balance sheet"),obs("Borrowings","80",period,"balance sheet"),obs("Other Liabilities","20",period,"balance sheet"),
+        obs("Total (liabilities side)","255",period,"balance sheet"),obs("Net Block","100",period,"balance sheet"),obs("Capital Work in Progress","50",period,"balance sheet"),
+        obs("Investments","50",period,"balance sheet"),obs("Other Assets","55",period,"balance sheet"),obs("Total (assets side)","255",period,"balance sheet"),
+        obs("No. of Equity Shares","10000000",period,"balance sheet"),obs("Face value","5",period,"balance sheet"),
+        obs("Cash from Operating Activity","100",period,"cash flow:"),obs("Cash from Investing Activity","-30",period,"cash flow:"),obs("Cash from Financing Activity","-20",period,"cash flow:"),obs("Net Cash Flow","50",period,"cash flow:"),
+    ]
+def ext(periods):
+    o=[]
+    for p in periods: o+=all_obs(p)
+    return WorkbookExtraction(workbook_path="x",workbook_sha256="0"*64,sheet_name="Data Sheet",periods=tuple(periods),observations=tuple(o),warnings=(),blocks=())
+
+def test_order_and_count():
+    r=run_all_reconciliations(ext([P]))
+    ids=[getattr(x,"check_id","V3") for x in r]
+    assert ids==list(Order) and len(r)==8
+    assert isinstance(r[6],V3Aggregate)
+
+def test_periods_ascending_regardless_of_input_order():
+    r=run_all_reconciliations(ext([P,P2]))
+    periods=[x.period_end for x in r]
+    assert periods==sorted(periods) and periods[0]==P2
+
+def test_duplicate_key_raises():
+    e=ext([P]); o=list(e.observations)+[all_obs(P)[0]]
+    e2=WorkbookExtraction(workbook_path="x",workbook_sha256="0"*64,sheet_name="Data Sheet",periods=(P,),observations=tuple(o),warnings=(),blocks=())
+    with pytest.raises(ValueError): run_all_reconciliations(e2)
+
+def test_check_independence_not_evaluable_does_not_short_circuit():
+    e=ext([P]); o=[x for x in e.observations if x.concept!="Tax"]
+    e2=WorkbookExtraction(workbook_path="x",workbook_sha256="0"*64,sheet_name="Data Sheet",periods=(P,),observations=tuple(o),warnings=(),blocks=())
+    r=run_all_reconciliations(e2)
+    assert r[2].outcome is ReconOutcome.NOT_EVALUABLE  # V2
+    assert r[0].outcome is ReconOutcome.PASS and r[7].outcome is ReconOutcome.PASS
+
+REPO=Path(__file__).resolve().parents[2]
+def test_real_workbook():
+    e=extract_annual_workbook(REPO/"uploads"/"Natl. Aluminium.xlsx")
+    r=run_all_reconciliations(e)
+    assert len(r)==80
+    for x in r:
+        cid=getattr(x,"check_id","V3")
+        if cid=="V5":
+            assert x.outcome is ReconOutcome.ROUNDING
+            assert abs(x.diff) <= Decimal("50000")
+        elif cid=="V3":
+            assert x.outcome is ReconOutcome.PASS
+        else:
+            assert x.outcome is ReconOutcome.PASS and x.diff==Decimal("0")
+    v5={x.period_end:x.diff for x in r if getattr(x,"check_id",None)=="V5"}
+    assert v5[date(2017,3,31)]==Decimal("44420") and v5[date(2018,3,31)]==Decimal("44420")
+    assert v5[date(2019,3,31)]==Decimal("-12510") and v5[date(2020,3,31)]==Decimal("-12510")
+    for y in range(2021,2027): assert v5[date(y,3,31)]==Decimal("-41065")
