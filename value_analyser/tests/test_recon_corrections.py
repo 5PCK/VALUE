@@ -169,3 +169,44 @@ def test_ub_unresolved_total_affects_v3a_and_v3b():
     assert ra.outcome is ReconOutcome.NOT_EVALUABLE and rb.outcome is ReconOutcome.NOT_EVALUABLE
     agg = run_v3(e, P, diagnostics=idx)
     assert agg.outcome is ReconOutcome.NOT_EVALUABLE
+
+# --- Final diagnostic validation: source/reference pairing + row type ---
+from value_analyser.importer.labels import LabelWarning as _LW
+
+def _diag(source, reference, row=None):
+    return SourceDiagnostic(reason_code="DUPLICATE_LABEL", source=source, detail="d",
+                            block="profit & loss", concept_reported="tax",
+                            period_end=None, row=row, reference=reference)
+
+def test_source_reader_with_reader_warning_valid():
+    w = ReaderWarning(reason_code="DUPLICATE_LABEL", detail="d", block="profit & loss", concept="tax", period_end=P)
+    d = _diag("reader", w)
+    assert d.reference is w and d.source == "reader"
+
+def test_source_labels_with_label_warning_valid():
+    w = _LW(reason_code="DUPLICATE_LABEL", detail="d", block="profit & loss", concept="tax", row=9)
+    d = _diag("labels", w, row=9)
+    assert d.reference is w and d.source == "labels" and d.row == 9
+
+def test_source_reader_with_label_warning_rejected():
+    w = _LW(reason_code="DUPLICATE_LABEL", detail="d", block="profit & loss", concept="tax", row=9)
+    with pytest.raises(TypeError):
+        _diag("reader", w)
+
+def test_source_labels_with_reader_warning_rejected():
+    w = ReaderWarning(reason_code="DUPLICATE_LABEL", detail="d", block="profit & loss", concept="tax", period_end=P)
+    with pytest.raises(TypeError):
+        _diag("labels", w)
+
+def test_boolean_row_rejected():
+    w = _LW(reason_code="DUPLICATE_LABEL", detail="d", block="profit & loss", concept="tax", row=9)
+    with pytest.raises(TypeError):
+        _diag("labels", w, row=True)
+    with pytest.raises(TypeError):
+        _diag("labels", w, row=False)
+
+def test_integer_and_none_row_accepted():
+    w = _LW(reason_code="DUPLICATE_LABEL", detail="d", block="profit & loss", concept="tax", row=9)
+    assert _diag("labels", w, row=0).row == 0
+    assert _diag("labels", w, row=42).row == 42
+    assert _diag("labels", w, row=None).row is None

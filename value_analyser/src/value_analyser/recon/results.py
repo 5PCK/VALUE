@@ -169,6 +169,10 @@ class SourceDiagnostic:
             )
         if self.source not in ("reader", "labels"):
             raise ValueError(f"SourceDiagnostic.source must be 'reader' or 'labels', got {self.source!r}")
+        if self.source == "reader" and not isinstance(self.reference, _ReaderWarning):
+            raise TypeError("SourceDiagnostic source='reader' requires a ReaderWarning reference")
+        if self.source == "labels" and not isinstance(self.reference, _LabelWarning):
+            raise TypeError("SourceDiagnostic source='labels' requires a LabelWarning reference")
         if self.period_end is not None and not isinstance(self.period_end, date):
             raise TypeError("SourceDiagnostic.period_end must be date or None")
         if self.row is not None and (isinstance(self.row, bool) or not isinstance(self.row, int)):
