@@ -182,7 +182,13 @@ Per-metric consequences (other metrics with available inputs still evaluate — 
   for every period. Metrics depending on it ⇒ `INSUFFICIENT_DATA` (`MISSING_INPUT`);
   reconciliations depending on it ⇒ `NOT_EVALUABLE` (§10.4.6). Import itself **succeeds**
   (dataset stored with the gaps disclosed) unless a *structural* rule (§3.1) fails.
-- **Label present but value cell non-numeric** for a period: per-period missing (§3.3).
+- **Label present but value cell non-numeric** for a period: the observation is stored as
+  `TYPE_ERROR` with its raw source value preserved (§3.3, §6) and dataset warning
+  `NON_NUMERIC_VALUE` recorded against that (period, concept). The value is **unavailable for
+  calculation** for that period (dependents `INSUFFICIENT_DATA`/`NOT_EVALUABLE`), but it is
+  **not** converted into a genuine blank and must **not** be silently stored as ordinary `None`.
+  (Contrast §3.3: a formula cell with *no* cached value is genuinely missing — `None` with
+  `FORMULA_WITHOUT_CACHED_VALUE`; that rule is unchanged.)
 - **Ambiguous** (cannot be resolved by §3.2, e.g. totals out of order): concept = missing,
   as above, plus dataset warning `AMBIGUOUS_LABEL`.
 - **Same normalised label twice in one block** (other than the `Total` alias pair):
@@ -326,10 +332,32 @@ stored as **TEXT** (exact decimal strings) — never REAL/float. Tables:
 | Table | Contents (key fields) |
 |---|---|
 | `datasets` | `dataset_version_id` (PK), workbook filename, workbook SHA-256, importer version, `MD-VALUE v1.2` + dictionary SHA-256, asserted unit, the four basis fields + assertion provenance text, import timestamp (UTC ISO-8601), status (`ACCEPTED`/`REJECTED` + reason), supersedes-version link |
-| `observations` | `dataset_version_id`, `period_end` (date), `period_concept`=`annual`, `concept`, source sheet, source row label (raw + normalised), value TEXT or NULL (missing), raw cell type, UNIQUE(`dataset_version_id`, `period_end`, `concept`, `period_concept`) — the PDA-5C enforcement point |
+| `observations` | `dataset_version_id`, `period_end` (date), `period_concept`=`annual`, `concept`, source sheet, source coordinates (row/column as read), source row label (raw + normalised), `value` TEXT (exact `Decimal` string) or NULL, `raw_source_value` TEXT (lossless raw stored cell content, NULL only for a genuinely blank cell), `source_formula` TEXT (original formula text, NULL for non-formula cells), `raw_cell_type` (e.g. `blank`/`numeric`/`text`/`boolean`/`error`/`formula-numeric-cache`/`formula-nonnumeric-cache`/`formula-no-cache`), `reason_code` TEXT (NULL when no reason applies; otherwise e.g. `FORMULA_WITHOUT_CACHED_VALUE`, `NON_NUMERIC_VALUE`), UNIQUE(`dataset_version_id`, `period_end`, `concept`, `period_concept`) — the PDA-5C enforcement point |
 | `reconciliations` | dataset version, period, check ID (V1/V2/V3a/V3b/V3c/V4/V5), diff TEXT, bound TEXT, outcome, reason code |
-| `metric_results` | dataset version, metric ID, period/concept, unrounded value TEXT, display value TEXT, status, reason codes (JSON list), disclosures (JSON list), spec version + hash, basis fields snapshot, input trace (JSON: each input's sheet/label/row/value) |
+| `metric_results` | dataset version, metric ID, period/concept, unrounded value TEXT, display value TEXT, status, reason codes (JSON list), disclosures (JSON list), spec version + hash, basis fields snapshot, input trace (JSON: each input's sheet/label/row/value plus its `observations` provenance — `raw_source_value`, `source_formula`, `raw_cell_type`, `reason_code`) |
 | `import_log` | timestamped events: structural errors, TYPE_ERRORs, duplicate rejections, alias resolutions, basis downgrades |
+
+**Observation-level audit provenance (binding — persisted on every `observations` row, linked
+to the exact `dataset_version_id` + `period_end` + `concept`; the generic `import_log` is a
+supplement, never the sole record of cell-level provenance):** columns `raw_source_value`
+(lossless raw stored content; NULL only for a genuinely blank cell), `source_formula` (NULL
+exactly for non-formula cells), `raw_cell_type`, `reason_code` (NULL when no reason applies),
+plus `value`, source sheet/coordinates/label. The five cell states are stored distinctly and
+must be reconstructible from the row alone:
+
+| # | Cell state | `value` | `raw_source_value` | `source_formula` | `raw_cell_type` | `reason_code` |
+|---|---|---|---|---|---|---|
+| 1 | Genuinely blank cell | NULL | NULL | NULL | `blank` | NULL |
+| 2 | Formula, no cached value | NULL | NULL (no cached content) | formula text as stored | `formula-no-cache` | `FORMULA_WITHOUT_CACHED_VALUE` |
+| 3 | Stored nonnumeric (text/boolean/error constant) | NULL | raw stored content, lossless | NULL | `text`/`boolean`/`error` | `NON_NUMERIC_VALUE` (state: `TYPE_ERROR`) |
+| 4 | Formula, nonnumeric cached result | NULL | cached raw content, lossless | formula text as stored | `formula-nonnumeric-cache` | `NON_NUMERIC_VALUE` (state: `TYPE_ERROR`) |
+| 5 | Valid numeric (constant, or numeric formula cache) | exact `Decimal` TEXT (incl. real `0`) | stored / cached numeric string | formula text if formula cell, else NULL | `numeric` / `formula-numeric-cache` | NULL |
+
+Rules: (i) `value` NULL alone never distinguishes states 1–4 — `raw_cell_type` + `reason_code`
+(+ `source_formula`) do; a `TYPE_ERROR` row retains its `raw_source_value` and is never
+rewritten as an ordinary blank/`None` row. (ii) No formula is ever evaluated to fill any
+field. (iii) Provenance is part of row identity for §6 rule (a) idempotency: a changed raw
+value, formula, or reason produces a new dataset version, never an in-place edit.
 
 Rules: (a) **Idempotency** — re-importing a workbook whose SHA-256, assertions and dictionary
 hash all match an existing ACCEPTED dataset is a no-op returning the existing
@@ -465,5 +493,6 @@ workbook hash, FY2017–FY2026 scope wording, §5 representable-increment bounda
 31-March period validation, §3.3 formula-cell inspection rules, U-A/U-B recorded as proposed
 decisions); final consistency corrections (§3.1 two-stage annual-period error classification —
 `UNSUPPORTED_YEAR_END` vs `PERIOD_STRUCTURE_MISMATCH`; §3.3 cell-value table aligned with
-formula-cell rules — formula without cached value is missing, not `TYPE_ERROR`). Awaiting final
+formula-cell rules — formula without cached value is missing, not `TYPE_ERROR`); audit-provenance
+clarification (§3.4 nonnumeric ≠ blank; §6 observation-level provenance persisted per row). Awaiting final
 user approval and separate explicit authorisation. Phase 3a remains UNAUTHORISED.*
