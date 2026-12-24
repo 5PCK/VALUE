@@ -95,6 +95,8 @@ Authority: user-approved decisions PDA-1…PDA-6 dated 2026-12-24 (documented in
 | PDA-4 | **APPROVED** | Reconciliation tolerance units pinned in dictionary §10.4: V1–V4/V6 in ₹ crore (u = ₹0.01 crore); V5 converted to ₹ with u = ₹100,000 (k = 1 bound ₹50,000); AvgCE/AvgEq exact internally, round only the final display |
 | PDA-5 | **APPROVED** | Three rulings pinned: (A) present-but-negative Sales/Borrowings ⇒ `VALID_WITH_WARNING` + input shown (reconciliation failure overrides); (B) metric status reflects its own inputs only — dataset caveats disclosed, not auto-downgrading; (C) duplicate `(dataset, period, concept)` ⇒ whole dataset version rejected, never merged. Acceptance tests: dictionary §15.3 |
 | PDA-6 | **APPROVED** | Stale Phase-2 gate wording corrected (header and "Next gate" above); no unrelated historical decision altered |
+| PDA-7 | **APPROVED** | Task 6 / Task 7 ownership boundary for metric status, PDA-5A and PDA-5B (see PDA-7 below) |
+| PDA-8 | **APPROVED — explicit new policy decision (not frozen Dictionary text)** | V5 failure ⇒ dataset unit claim unverified; no metric presented as VALID (see PDA-8 below) |
 
 ### PDA-2 freeze record
 
@@ -103,3 +105,44 @@ Authority: user-approved decisions PDA-1…PDA-6 dated 2026-12-24 (documented in
 - **SHA-256:** `90d791f57e7287665a1deded9ea7476cb011c34df85d5229ba6d810084b16aac` — over `docs/METRIC_DICTIONARY.md` as frozen (MD-VALUE v1.2, 2026-12-24). Any later hash mismatch means the text is no longer the frozen v1.2.
 - **Conditions discharged:** PDA-1 (D-3 correction), PDA-4 (units/exact averages), PDA-5 (status/duplicate rulings + tests), errata F-3 (dangling §8 references → §13) and F-7 (§5.G tiny-base wording), plus the §14.3 FY2018 display-rounding erratum recorded therein — all applied and verified before freezing (34 examples recalculated; V5 dimensional conversion verified against the workbook).
 - **Phase 3 remains NOT AUTHORISED.** A Phase 3a implementation (importer + annual kernel only) requires a separate explicit user authorisation.
+
+---
+
+### PDA-7 — Task 6 / Task 7 status-and-disclosure ownership boundary
+
+- **Status:** ✅ **APPROVED** (2026-12-24, explicit user decision R-1). This entry records the approved ownership interpretation for the Task 6 / Task 7 split. It amends neither the frozen Metric Dictionary (MD-VALUE v1.2) nor the Phase 3a Addendum, and it authorises no implementation by itself.
+- **Task 6 (`metrics/`, Addendum §9 step 6) owns:** the six annual metric calculators as pure functions (inputs → value, status, reasons, disclosures); metric-level status assignment; reason codes; mandatory per-metric disclosures (D-2 alternative-basis label, D-3 formula disclosure, D-4 single-line label + composition disclosure, D-5 non-equivalence disclosure, D-1 basis tag, D-7 unit tag); the §11 traceability payload each calculator produces; **PDA-5A** (present-but-negative Sales/Borrowings ⇒ `VALID_WITH_WARNING` with the input shown — Dictionary §§4.F, 8.E, as a metric-level status rule); and the **§10.4 reconciliation consequences** for dependent metrics (MISMATCH / NOT_EVALUABLE ⇒ `INSUFFICIENT_DATA` with `RECONCILIATION_MISMATCH` / `RECONCILIATION_NOT_EVALUABLE`; ROUNDING ⇒ calculable `VALID_WITH_WARNING` with `RECONCILIATION_ROUNDING`), per Dictionary §10.4.5–7 and the PDA-8 dependency table.
+- **Task 7 (`core/status.py`, Addendum §9 step 7) owns exclusively:** PDA-5B dataset-caveat records and their attachment as disclosures to metric results (e.g. the Addendum §7 FY2022 U10 fixture: the metric keeps its own status with the caveat visibly attached — T-PDA5-B1/B2). Task 7 attachment **never changes metric status** (Dictionary §10.3, PDA-5B: dataset caveats "do not automatically downgrade a metric whose own inputs are unaffected").
+- **Wording conflict disclosed (not silently resolved by editing the Addendum):** Addendum §9 step 7 describes Task 7 as "`core/status.py`: PDA-5A/B rules incl. §7 caveat attachment", grouping PDA-5A and PDA-5B together under Task 7. PDA-7 records the approved R-1 ownership interpretation — PDA-5A sits in Task 6 because Dictionary §§4.F/8.E specify it as a per-metric status rule, and only PDA-5B caveat attachment sits in Task 7 — **without silently rewriting the Addendum**. The Addendum text is left as-is; this Log entry is the record of which reading governs implementation. The frozen Dictionary's calculation and status rules are unaffected either way.
+- **Excluded from both tasks:** automatic tiny-base/extreme-value classification. Triggers W1–W4 remain **UNRESOLVED** (Dictionary §§10.6, 13; U15); neither task may emit an automatic classification, and no metric status may depend on one. Manually documented example notes (e.g. FY2021 PAT) remain permitted only as labelled manual notes, never generalised into rules.
+- **Source anchors:** Addendum §9 steps 6–7 (with the step-7 conflict noted above); Dictionary §§3.8, 4.F, 8.E, 10.2–10.6, 11, 15.3 (T-PDA5-A1/A2/A3 → Task 6; T-PDA5-B1/B2 → Task 7).
+
+---
+
+### PDA-8 — V5 failure: unverified-unit policy (new policy decision)
+
+- **Status:** ✅ **APPROVED — explicitly adopted as a NEW policy decision, not as frozen Dictionary text** (2026-12-24, explicit user decision R-4). Frozen anchors: Dictionary §10.1 V5 row ("failure ⇒ unit claim unverified at dataset level"), §10.2 ("any failure ⇒ result not shown as VALID"; "same dataset/basis/unit for all inputs in one calculation"), and Addendum §3.7 ("V5 failure ⇒ unit claim unverified at dataset level (dictionary §10.1), never silent rescaling"). This entry pins the metric-level presentation consequence those texts leave implicit; it does not amend MD-VALUE v1.2 or the Addendum.
+- **Rule:**
+  1. V5 **MISMATCH** or **NOT_EVALUABLE** for a dataset version ⇒ that dataset version's **unit claim is unverified**. No silent rescaling of any input is permitted (Addendum §3.7).
+  2. **No metric** computed from that dataset version may be presented as **VALID**.
+  3. A metric that would otherwise be VALID becomes **`VALID_WITH_WARNING`**, carrying an explicit **unverified-unit disclosure** and the **V5 result (outcome, diff, bound) as trace evidence** (Dictionary §11: unit, validation status, and reason codes travel with every result).
+  4. A metric already `INSUFFICIENT_DATA`, `UNDEFINED`, or `NOT_MEANINGFUL` on its own grounds **retains that status unchanged**.
+  5. Reconciliation-failure reason codes (`RECONCILIATION_MISMATCH` / `RECONCILIATION_NOT_EVALUABLE`) apply to a metric **only where the approved dependency condition below is met** (Dictionary §10.4.5–6); V5 failure alone never attaches those codes to a metric.
+  6. V5 **ROUNDING** (within the ₹50,000 bound, Dictionary §10.4.4; PDA-4) is **trace-only** for metrics and does not downgrade any metric status — V5 is a dataset-wide unit gate (below), not a metric dependency, so §10.4.7's ROUNDING consequence attaches to no metric via V5.
+- **Approved dependency table (§10.4.5/6 consequences, per period unless stated):**
+
+  | Metric result | Reconciliation dependencies |
+  |---|---|
+  | Revenue growth / CAGR | none — no reconciliation dependency |
+  | Total PAT growth | V2 current year and prior year; all years in window for CAGR |
+  | ROCE | V1 current year; V3a current year and prior year |
+  | ROE | V2 current year; V3a current year and prior year |
+  | Borrowings-to-equity (single-line) | V3a current year |
+  | Operating cash flow (display) | V4 current year |
+  | Annual cash conversion | V2 and V4, current year |
+  | Cumulative cash conversion | V2 and V4 for every year in the window |
+  | — | V3b / V3c: no metric dependency — **inference adopted under R-4** (not frozen text) |
+  | — | V5: separate dataset-wide unit gate (rule above), not a metric reconciliation dependency |
+
+- **Cumulative-window rule:** a missing calendar year inside a cumulative window ⇒ that window result `INSUFFICIENT_DATA` with its own missing-input reason; V2 or V4 MISMATCH / NOT_EVALUABLE in **any** window year ⇒ the §10.4.5/6 consequence for the window result; ROUNDING in any window year ⇒ calculable `VALID_WITH_WARNING` (conditions as approved under R-4).
+- **What PDA-8 is not:** not a threshold, score, or quality rule (cf. Dictionary §13); not a licence to rescale units; not a change to V5's bound, k, u, or ₹ conversion (PDA-4, Dictionary §10.4.4 — unchanged).
