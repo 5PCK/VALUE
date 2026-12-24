@@ -321,6 +321,111 @@ def test_no_duplicate_heading_no_warning():
     assert ident.warnings == ()
 
 
+# --- ambiguous block usability (Task 3 final correction) ----------------------------
+
+
+def test_repeated_pl_heading_makes_pl_ambiguous():
+    ident = identify_blocks([
+        E(15, "PROFIT & LOSS"), E(17, "Sales"),
+        E(30, "PROFIT & LOSS"), E(31, "Tax"),
+        E(55, "BALANCE SHEET"), E(57, "Reserves"),
+        E(80, "CASH FLOW:"), E(82, "Net Cash Flow"),
+    ])
+    assert ident.blocks[PL].ambiguous is True
+    assert ident.ambiguous_blocks == (PL,)
+    assert ident.has_ambiguous_required is True
+    # Diagnostics preserved in full.
+    assert ident.duplicate_headings == ((30, PL, 15),)
+    assert [w.reason_code for w in ident.warnings] == [DUPLICATE_LABEL]
+    assert ident.warnings[0].row == 30 and ident.warnings[0].block == PL
+
+
+def test_ambiguous_block_not_presented_as_usable_annual():
+    ident = identify_blocks([
+        E(15, "PROFIT & LOSS"), E(17, "Sales"),
+        E(30, "PROFIT & LOSS"), E(31, "Tax"),
+        E(55, "BALANCE SHEET"), E(57, "Reserves"),
+        E(80, "CASH FLOW:"), E(82, "Net Cash Flow"),
+    ])
+    usable = ident.annual_blocks()
+    assert PL not in usable  # cannot be mistaken for an ordinary annual block
+    assert usable[BS].rows == [57] and usable[CF].rows == [82]
+    assert ident.blocks[PL].is_usable_annual is False
+    assert ident.blocks[BS].is_usable_annual is True
+    # Still inspectable for diagnosis, but flagged.
+    assert ident.blocks[PL].rows == [17]
+    assert ident.blocks[PL].heading_row == 15
+
+
+def test_repeat_inside_other_block_marks_repeated_block_ambiguous():
+    ident = identify_blocks([
+        E(15, "PROFIT & LOSS"), E(17, "Sales"),
+        E(55, "BALANCE SHEET"), E(57, "Reserves"),
+        E(60, "PROFIT & LOSS"), E(61, "Borrowings"),
+        E(80, "CASH FLOW:"), E(82, "Net Cash Flow"),
+    ])
+    assert ident.blocks[PL].ambiguous is True
+    assert ident.blocks[BS].ambiguous is False  # enclosing block unaffected
+    assert ident.duplicate_headings == ((60, PL, 15),)
+    # Enclosing + later distinct blocks remain usable; leakage prevented.
+    assert set(ident.annual_blocks()) == {BS, CF}
+    assert ident.blocks[BS].rows == [57]
+
+
+def test_multiple_repeats_all_reported_block_still_ambiguous():
+    ident = identify_blocks([
+        E(15, "PROFIT & LOSS"), E(17, "Sales"),
+        E(30, "PROFIT & LOSS"), E(31, "Tax"),
+        E(40, "PROFIT & LOSS"), E(41, "Interest"),
+        E(55, "BALANCE SHEET"), E(57, "Reserves"),
+    ])
+    assert ident.duplicate_headings == ((30, PL, 15), (40, PL, 15))
+    assert [w.row for w in ident.warnings] == [30, 40]
+    assert ident.blocks[PL].ambiguous is True
+    assert PL not in ident.annual_blocks()
+
+
+def test_quarters_skipped_regardless_and_never_usable():
+    ident = identify_blocks([
+        E(15, "PROFIT & LOSS"), E(17, "Sales"),
+        E(40, "Quarters"), E(42, "Sales"),
+        E(55, "BALANCE SHEET"), E(57, "Reserves"),
+        E(80, "CASH FLOW:"), E(82, "Net Cash Flow"),
+    ])
+    q = ident.blocks[BLOCK_QUARTERS]
+    assert q.skipped is True and q.ambiguous is False
+    assert q.is_usable_annual is False
+    assert BLOCK_QUARTERS not in ident.annual_blocks()
+    assert set(ident.annual_blocks()) == {PL, BS, CF}
+    assert ident.ambiguous_blocks == ()
+
+
+def test_repeated_quarters_marks_quarters_ambiguous_but_still_skipped():
+    ident = identify_blocks([
+        E(40, "Quarters"), E(42, "Sales"),
+        E(50, "Quarters"), E(52, "Tax"),
+        E(55, "BALANCE SHEET"), E(57, "Reserves"),
+    ])
+    q = ident.blocks[BLOCK_QUARTERS]
+    assert q.ambiguous is True and q.skipped is True
+    assert ident.ambiguous_blocks == (BLOCK_QUARTERS,)
+    assert ident.has_ambiguous_required is False  # Quarters is not required-annual
+    assert BLOCK_QUARTERS not in ident.annual_blocks()
+    assert ident.duplicate_headings == ((50, BLOCK_QUARTERS, 40),)
+
+
+def test_no_repeats_no_ambiguity_all_usable():
+    ident = identify_blocks([
+        E(15, "PROFIT & LOSS"), E(17, "Sales"),
+        E(55, "BALANCE SHEET"), E(57, "Reserves"),
+        E(80, "CASH FLOW:"), E(82, "Net Cash Flow"),
+    ])
+    assert ident.ambiguous_blocks == ()
+    assert ident.has_ambiguous_required is False
+    assert all(b.is_usable_annual for b in ident.annual_blocks().values())
+    assert set(ident.annual_blocks()) == {PL, BS, CF}
+
+
 # --- Face value block scoping -------------------------------------------------------
 
 
