@@ -1,23 +1,18 @@
-"""V1 Operating-Profit identity (Task 5, derived OP per dictionary §6.C)."""
+"""V1 Operating-Profit identity (Task 5, derived OP per dictionary §6.C).
+
+The §6.C derivation itself lives in ``core.financial_derivations``
+(shared with later consumers); this module keeps all V1-specific
+behaviour: ReconInput construction (diagnostics, statuses), the
+first-non-numeric OP status rule, and evaluation.
+"""
 
 from fractions import Fraction
 
+from value_analyser.core.financial_derivations import OPERATING_PROFIT_TERMS, OperatingProfitComponent, derive_operating_profit
 from value_analyser.importer.workbook_reader import WorkbookExtraction
 
 from .engine import CHECKS, Slot, build_input, build_inputs, evaluate, numeric_fraction, validate_extraction
 from .results import InputStatus, ReconInput, ReconciliationResult
-
-# OP = Sales - (RawMat - ChangeInv + Power + OtherMfr + Employee + SellingAdmin + OtherExpenses)
-_OP_TERMS = (
-    ("Sales", 1),
-    ("Raw Material Cost", -1),
-    ("Change in Inventory", 1),
-    ("Power and Fuel", -1),
-    ("Other Mfr. Exp", -1),
-    ("Employee Cost", -1),
-    ("Selling and admin", -1),
-    ("Other Expenses", -1),
-)
 
 
 def run_v1(extraction: WorkbookExtraction, period_end, diagnostics=None) -> ReconciliationResult:
@@ -25,11 +20,17 @@ def run_v1(extraction: WorkbookExtraction, period_end, diagnostics=None) -> Reco
     spec = CHECKS["V1"]
     comps = tuple(
         build_input(concept, f"operating_profit_component", sign, extraction, period_end, diagnostics)
-        for concept, sign in _OP_TERMS
+        for concept, sign in OPERATING_PROFIT_TERMS
     )
-    all_numeric = all(c.status is InputStatus.PRESENT_NUMERIC for c in comps)
-    if all_numeric:
-        op_value = sum((c.sign * numeric_fraction(c) for c in comps), Fraction(0))
+    derivation = derive_operating_profit(tuple(
+        OperatingProfitComponent(
+            c.concept, c.sign,
+            c.observation.value if c.status is InputStatus.PRESENT_NUMERIC else None,
+        )
+        for c in comps
+    ))
+    if derivation.value is not None:
+        op_value = Fraction(derivation.value)
         status = InputStatus.PRESENT_NUMERIC
     else:
         op_value = None
