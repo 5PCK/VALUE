@@ -192,7 +192,10 @@ class DatasetVersion:
         _require_sha256("workbook_sha256", self.workbook_sha256)
         _require_sha256("dictionary_sha256", self.dictionary_sha256)
         # V3 — frozen dictionary version.
-        if self.dictionary_version != _FROZEN_DICTIONARY_VERSION:
+        if (
+            type(self.dictionary_version) is not str
+            or self.dictionary_version != _FROZEN_DICTIONARY_VERSION
+        ):
             raise DatasetValidationError(
                 "UNSUPPORTED_DICTIONARY_VERSION",
                 f"dictionary_version must be {_FROZEN_DICTIONARY_VERSION!r}, "
@@ -289,7 +292,7 @@ def pre_registered_assertion(workbook_sha256: str) -> DatasetAssertions | None:
     per D-7 / §3.7 for this exact workbook only. Returns ``None`` for
     any other hash — assertions are never inferred for other files.
     """
-    if not isinstance(workbook_sha256, str) or workbook_sha256 != _NALCO_WORKBOOK_SHA256:
+    if type(workbook_sha256) is not str or workbook_sha256 != _NALCO_WORKBOOK_SHA256:
         return None
     return DatasetAssertions(
         statement_basis=StatementBasis.STANDALONE,
