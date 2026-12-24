@@ -47,6 +47,7 @@ with full §6 provenance fields.
 from __future__ import annotations
 
 import hashlib
+import posixpath
 import re
 import unicodedata
 import zipfile
@@ -66,9 +67,11 @@ __all__ = [
     "BLOCK_LABELS",
     "DUPLICATE_LABEL",
     "HEADING_NOT_FOUND",
+    "MALFORMED_WORKBOOK",
     "PERIOD_STRUCTURE_MISMATCH",
     "UNSUPPORTED_YEAR_END",
     "UNSPECIFIED_STRUCTURE",
+    "UNSUPPORTED_DATE_SYSTEM",
     "WORKSHEET_NOT_FOUND",
     "Block",
     "CellObservation",
@@ -95,6 +98,8 @@ UNSUPPORTED_YEAR_END = "UNSUPPORTED_YEAR_END"
 PERIOD_STRUCTURE_MISMATCH = "PERIOD_STRUCTURE_MISMATCH"
 UNSPECIFIED_STRUCTURE = "UNSPECIFIED_STRUCTURE"
 DUPLICATE_RECORD = "DUPLICATE_RECORD"
+MALFORMED_WORKBOOK = "MALFORMED_WORKBOOK"
+UNSUPPORTED_DATE_SYSTEM = "UNSUPPORTED_DATE_SYSTEM"
 
 # raw_cell_type values (addendum §6).
 CELL_BLANK = "blank"
@@ -275,6 +280,34 @@ _PREDECESSOR_ASSETS = "other assets"
 _REPORT_DATE_NORMALIZED = "report date"
 _DATA_SHEET_NAME = "Data Sheet"
 
+# C1: approved canonical concept names (MD-VALUE v1.2 Screener labels),
+# keyed by §3.2-normalised label. A row whose normalised label is in this
+# registry is exposed under the canonical name (raw label kept in
+# provenance); unregistered labels keep their stored label with outer
+# whitespace trimmed. Matching remains exact after normalisation only.
+_CANONICAL_CONCEPTS = {
+    normalize_label(name): name
+    for name in (
+        "Sales", "Raw Material Cost", "Change in Inventory", "Power and Fuel",
+        "Other Mfr. Exp", "Employee Cost", "Selling and admin", "Other Expenses",
+        "Other Income", "Depreciation", "Interest", "Profit before tax", "Tax",
+        "Net profit", "Dividend Amount", "Operating Profit", "Expenses",
+        "Equity Share Capital", "Reserves", "Borrowings", "Other Liabilities",
+        "Other Assets", "Net Block", "Capital Work in Progress", "Investments",
+        "Receivables", "Inventory", "Cash & Bank", "No. of Equity Shares",
+        "New Bonus Shares", "Face value",
+        "Cash from Operating Activity", "Cash from Investing Activity",
+        "Cash from Financing Activity", "Net Cash Flow",
+    )
+}
+
+
+def canonical_concept(normalized_label: str, raw_label: str) -> str:
+    """Canonical concept name for an exact normalised-label match (C1)."""
+    if normalized_label in _CANONICAL_CONCEPTS:
+        return _CANONICAL_CONCEPTS[normalized_label]
+    return " ".join(raw_label.split())
+
 
 # --------------------------------------------------------------------------
 # Raw XLSX ZIP/XML layer (no openpyxl; <v> text is authoritative)
@@ -290,8 +323,10 @@ class _RawCell:
     coordinate: str
     cell_type_attr: str | None  # t attribute: s/str/inlineStr/b/e or None (number)
     value_text: str | None  # <v> text (shared-string index when t="s")
-    formula_text: str | None  # <f> text, exactly as stored
-    inline_text: str | None  # <is> text (t="inlineStr")
+    formula_text: str | None  # <f> text, exactly as stored (None for shared <f .../>)
+    has_formula: bool = False  # <f> element present, even if it has no text
+    style_index: int | None = None  # s attribute (heading-style detection, C3)
+    inline_text: str | None = None  # <is> text (t="inlineStr")
 
 
 _CELL_REF_RE = re.compile(r"^([A-Z]+)([0-9]+)$")
@@ -304,10 +339,42 @@ def _column_index(letters: str) -> int:
     return index
 
 
+def _malformed(detail: str, exc: BaseException | None = None) -> WorkbookReaderError:
+    err = WorkbookReaderError(MALFORMED_WORKBOOK, detail)
+    if exc is not None:
+        err.__cause__ = exc
+    return err
+
+
+def _read_part(zf: zipfile.ZipFile, part: str) -> bytes:
+    """Read a ZIP part, wrapping failures in WorkbookReaderError (C8)."""
+    try:
+        return zf.read(part)
+    except KeyError as exc:
+        raise _malformed(f"workbook is missing required part {part!r}", exc) from exc
+    except (zipfile.BadZipFile, RuntimeError, OSError, EOFError, zipfile.LargeZipFile) as exc:
+        raise _malformed(f"cannot read part {part!r} from workbook package: {exc}", exc) from exc
+
+
+def _xml_from_bytes(data: bytes, part: str):
+    try:
+        return ET.fromstring(data)
+    except ET.ParseError as exc:
+        raise _malformed(f"part {part!r} is not well-formed XML: {exc}", exc) from exc
+
+
 def _parse_sheet_path(zf: zipfile.ZipFile, sheet_name: str) -> str:
     """Resolve a worksheet name to its ZIP part via workbook.xml + rels."""
-    workbook = ET.fromstring(zf.read("xl/workbook.xml"))
-    rels = ET.fromstring(zf.read("xl/_rels/workbook.xml.rels"))
+    workbook = _xml_from_bytes(_read_part(zf, "xl/workbook.xml"), "xl/workbook.xml")
+    # C7: the 1904 date system shifts every serial; reject, never reinterpret.
+    for pr in workbook.iter(qn("workbookPr")):
+        if pr.get("date1904") in ("1", "true", "True"):
+            raise WorkbookReaderError(
+                UNSUPPORTED_DATE_SYSTEM,
+                "workbook uses the 1904 date system (workbookPr date1904); "
+                "only the 1900 system is supported, dates would be misread",
+            )
+    rels = _xml_from_bytes(_read_part(zf, "xl/_rels/workbook.xml.rels"), "xl/_rels/workbook.xml.rels")
     rel_targets = {
         rel.get("Id"): rel.get("Target")
         for rel in rels.findall(f"{{{_NS_PKG_REL}}}Relationship")
@@ -317,7 +384,12 @@ def _parse_sheet_path(zf: zipfile.ZipFile, sheet_name: str) -> str:
             rid = sheet.get(f"{{{_NS_REL}}}id")
             target = rel_targets.get(rid) if rid else None
             if target:
-                part = target if target.startswith("xl/") else f"xl/{target.lstrip('/')}"
+                # C5: package-relative targets resolve against xl/;
+                # normalise ../ and ./ (and a leading / as package-absolute).
+                if target.startswith("/"):
+                    part = posixpath.normpath(target.lstrip("/"))
+                else:
+                    part = posixpath.normpath(posixpath.join("xl", target))
                 return part
     raise WorkbookReaderError(
         WORKSHEET_NOT_FOUND,
@@ -331,16 +403,42 @@ def _shared_strings(zf: zipfile.ZipFile) -> list[str]:
         data = zf.read("xl/sharedStrings.xml")
     except KeyError:
         return []
-    root = ET.fromstring(data)
+    except (zipfile.BadZipFile, RuntimeError, OSError, EOFError) as exc:
+        raise _malformed(f"cannot read sharedStrings part: {exc}", exc) from exc
+    root = _xml_from_bytes(data, "xl/sharedStrings.xml")
     strings: list[str] = []
     for si in root.findall(qn("si")):
-        # Concatenate all <t> descendants (rich-text runs).
         strings.append("".join(t.text or "" for t in si.iter(qn("t"))))
     return strings
 
 
+def _bold_style_indexes(zf: zipfile.ZipFile) -> set[int]:
+    """Style indexes whose font is bold (C3 heading detection). Empty if absent."""
+    try:
+        data = zf.read("xl/styles.xml")
+    except KeyError:
+        return set()
+    except (zipfile.BadZipFile, RuntimeError, OSError, EOFError) as exc:
+        raise _malformed(f"cannot read styles part: {exc}", exc) from exc
+    root = _xml_from_bytes(data, "xl/styles.xml")
+    fonts = root.find(qn("fonts"))
+    xfs = root.find(qn("cellXfs"))
+    if fonts is None or xfs is None:
+        return set()
+    bold = set()
+    font_list = list(fonts.findall(qn("font")))
+    for idx, xf in enumerate(xfs.findall(qn("xf"))):
+        try:
+            font_id = int(xf.get("fontId", "0"))
+        except ValueError:
+            continue
+        if 0 <= font_id < len(font_list) and font_list[font_id].find(qn("b")) is not None:
+            bold.add(idx)
+    return bold
+
+
 def _read_raw_cells(zf: zipfile.ZipFile, part: str) -> dict[tuple[int, int], _RawCell]:
-    root = ET.fromstring(zf.read(part))
+    root = _xml_from_bytes(_read_part(zf, part), part)
     cells: dict[tuple[int, int], _RawCell] = {}
     sheet_data = root.find(qn("sheetData"))
     if sheet_data is None:
@@ -359,6 +457,18 @@ def _read_raw_cells(zf: zipfile.ZipFile, part: str) -> dict[tuple[int, int], _Ra
             inline_text = None
             if is_el is not None:
                 inline_text = "".join(t.text or "" for t in is_el.iter(qn("t")))
+            if (row, column) in cells:
+                raise _malformed(
+                    f"duplicate cell coordinate {ref!r} in worksheet part {part!r}; "
+                    "ambiguous workbook rejected, never silently overwritten"
+                )
+            style_index = None
+            s_attr = c_el.get("s")
+            if s_attr is not None:
+                try:
+                    style_index = int(s_attr)
+                except ValueError:
+                    style_index = None
             cells[(row, column)] = _RawCell(
                 row=row,
                 column=column,
@@ -366,6 +476,8 @@ def _read_raw_cells(zf: zipfile.ZipFile, part: str) -> dict[tuple[int, int], _Ra
                 cell_type_attr=c_el.get("t"),
                 value_text=v_el.text if v_el is not None else None,
                 formula_text=f_el.text if f_el is not None else None,
+                has_formula=f_el is not None,
+                style_index=style_index,
                 inline_text=inline_text,
             )
     return cells
@@ -378,8 +490,11 @@ def _cell_text(cell: _RawCell, shared: list[str]) -> str | None:
             return None
         try:
             return shared[int(cell.value_text)]
-        except (ValueError, IndexError):
-            return None
+        except (ValueError, IndexError) as exc:
+            raise _malformed(
+                f"cell {cell.coordinate} references invalid shared-string index "
+                f"{cell.value_text!r}; malformed workbook, never treated as blank"
+            ) from exc
     if cell.cell_type_attr == "inlineStr":
         return cell.inline_text
     return cell.value_text
@@ -404,7 +519,7 @@ def _classify_cell(
     if cell is None:
         return None, None, CELL_BLANK, None, None
 
-    formula = cell.formula_text
+    formula = cell.formula_text if cell.has_formula else None
     text = _cell_text(cell, shared)
     t = cell.cell_type_attr
 
@@ -416,7 +531,7 @@ def _classify_cell(
         except (TypeError, ValueError):
             return None
 
-    if formula is not None:
+    if cell.has_formula:
         if text is None:
             # State 2: formula with no cached value.
             return None, None, CELL_FORMULA_NO_CACHE, FORMULA_WITHOUT_CACHED_VALUE, formula
@@ -531,19 +646,26 @@ def extract_annual_workbook(path: str | Path) -> WorkbookExtraction:
     addendum does not cover (never guessed).
     """
     path = Path(path)
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    try:
+        raw_bytes = path.read_bytes()
+    except OSError as exc:
+        raise WorkbookReaderError(
+            MALFORMED_WORKBOOK, f"{path}: cannot read workbook file: {exc}"
+        ) from exc
+    digest = hashlib.sha256(raw_bytes).hexdigest()
     warnings: list[ReaderWarning] = []
 
     try:
         zf = zipfile.ZipFile(path)
     except (OSError, zipfile.BadZipFile) as exc:
         raise WorkbookReaderError(
-            UNSPECIFIED_STRUCTURE, f"{path}: not a readable .xlsx (ZIP) package: {exc}"
+            MALFORMED_WORKBOOK, f"{path}: not a readable .xlsx (ZIP) package: {exc}"
         ) from exc
 
     with zf:
         part = _parse_sheet_path(zf, _DATA_SHEET_NAME)
         shared = _shared_strings(zf)
+        bold_styles = _bold_style_indexes(zf)
         cells = _read_raw_cells(zf, part)
 
     # --- Column-A labels (raw + normalised) for every row present. ---
@@ -555,13 +677,30 @@ def extract_annual_workbook(path: str | Path) -> WorkbookExtraction:
                 raw_label_by_row[row] = text
     normalized_by_row = {r: normalize_label(t) for r, t in raw_label_by_row.items()}
 
-    # --- Block discovery by heading labels in column A (§3.1). ---
-    heading_rows: list[tuple[int, str]] = []
+    # --- Block discovery by heading labels in column A (§3.1, C3). ---
+    # Known headings start financial blocks. Any other heading-styled
+    # (bold) column-A label (e.g. META, PRICE:, DERIVED:) is an unknown
+    # section boundary: it terminates the preceding block and is never
+    # itself a financial block. 'Total' and 'Report Date' rows may also
+    # carry bold styles in Screener exports and are data rows, not headings.
+    def _is_unknown_heading(row: int) -> bool:
+        norm = normalized_by_row[row]
+        if norm in ("", _TOTAL_NORMALIZED, _REPORT_DATE_NORMALIZED):
+            return False
+        if norm in _HEADING_ALIASES:
+            return False
+        cell = cells.get((row, 1))
+        return cell is not None and cell.style_index in bold_styles
+
+    boundary_rows: list[tuple[int, str | None]] = []  # (row, canonical or None=unknown)
     for row in sorted(normalized_by_row):
         canonical = _HEADING_ALIASES.get(normalized_by_row[row])
         if canonical is not None:
-            heading_rows.append((row, canonical))
-    if not heading_rows:
+            boundary_rows.append((row, canonical))
+        elif _is_unknown_heading(row):
+            boundary_rows.append((row, None))
+    known_headings = [(r, c) for r, c in boundary_rows if c is not None]
+    if not known_headings:
         raise WorkbookReaderError(
             HEADING_NOT_FOUND,
             "no PROFIT & LOSS / BALANCE SHEET / CASH FLOW: heading found "
@@ -570,8 +709,10 @@ def extract_annual_workbook(path: str | Path) -> WorkbookExtraction:
 
     blocks: dict[str, Block] = {}
     seen_headings: list[str] = []
-    for idx, (heading_row, canonical) in enumerate(heading_rows):
-        end_row = heading_rows[idx + 1][0] if idx + 1 < len(heading_rows) else None
+    for idx, (heading_row, canonical) in enumerate(boundary_rows):
+        if canonical is None:
+            continue  # unknown section: terminates previous block, never a block
+        end_row = boundary_rows[idx + 1][0] if idx + 1 < len(boundary_rows) else None
         data_rows = [
             r
             for r in sorted(normalized_by_row)
@@ -687,10 +828,7 @@ def extract_annual_workbook(path: str | Path) -> WorkbookExtraction:
                     )
                 )
                 continue
-            concept = raw_label_by_row[rows[0]]  # concept key = stored label text
-            # Concepts keep their workbook label as stored (dictionary
-            # concepts are the same strings for this format); Total
-            # rows instead take the alias-resolved concept name.
+            concept = canonical_concept(label_norm, raw_label_by_row[rows[0]])
             concept_row.setdefault(concept, rows[0])
 
         # Canonical concept naming: for non-Total labels the concept is
@@ -830,14 +968,17 @@ def _resolve_totals(
     if not total_rows:
         return resolved
 
-    def first_row_with(label: str) -> int | None:
-        candidates = [r for r in block.rows if normalized_by_row[r] == label]
-        return candidates[0] if candidates else None
+    def rows_with(label: str) -> list[int]:
+        return [r for r in block.rows if normalized_by_row[r] == label]
 
-    other_liab = first_row_with(_PREDECESSOR_LIABILITIES)
-    other_assets = first_row_with(_PREDECESSOR_ASSETS)
+    liab_rows = rows_with(_PREDECESSOR_LIABILITIES)
+    assets_rows = rows_with(_PREDECESSOR_ASSETS)
+    other_liab = liab_rows[0] if len(liab_rows) == 1 else None
+    other_assets = assets_rows[0] if len(assets_rows) == 1 else None
     ok = (
         len(total_rows) >= 2
+        and len(liab_rows) == 1
+        and len(assets_rows) == 1
         and other_liab is not None
         and other_assets is not None
         and total_rows[0] > other_liab
