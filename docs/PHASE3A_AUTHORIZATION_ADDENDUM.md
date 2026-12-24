@@ -359,10 +359,24 @@ rewritten as an ordinary blank/`None` row. (ii) No formula is ever evaluated to 
 field. (iii) Provenance is part of row identity for §6 rule (a) idempotency: a changed raw
 value, formula, or reason produces a new dataset version, never an in-place edit.
 
-Rules: (a) **Idempotency** — re-importing a workbook whose SHA-256, assertions and dictionary
-hash all match an existing ACCEPTED dataset is a no-op returning the existing
-`dataset_version_id` (no duplicate version). Any difference ⇒ new version; old versions are
-never modified or deleted (restatement reproducibility, dictionary §3.5). (b) Rejected imports
+Rules: (a) **Dataset-version identity & idempotency** — the identity comparison comprises
+**all** of: (1) workbook SHA-256; (2) statement-basis assertion + verification status;
+(3) evidence reference and other import assertions, incl. asserted unit; (4) frozen dictionary
+version (`MD-VALUE v1.2`) + SHA-256; (5) **importer version** (already a `datasets` field);
+(6) extraction/provenance specification version, if separately versioned. Phase 3a has no
+separate extraction-spec version: **the importer version must identify the
+extraction/provenance behaviour** (§3.3–§3.4 rules as implemented), so any change to that
+behaviour bumps the importer version — no new versioning mechanism is introduced. Irrelevant
+operational metadata (import timestamp, workbook filename) is **not** part of identity.
+**No-op:** if every identity input (1)–(6) matches an existing ACCEPTED dataset, re-import
+returns its `dataset_version_id` unchanged (stored observations/provenance untouched, no
+duplicate version). **New version:** if *any* identity input differs — including an importer-
+version change that alters extraction, hence any `value`/`raw_source_value`/`source_formula`/
+`raw_cell_type`/`reason_code`/coordinates/label outcome — create a new dataset version with a
+new ID; the earlier version is **immutable** (never modified or deleted; restatement
+reproducibility, dictionary §3.5). A changed extraction result therefore never overwrites an
+existing observation in place — this is the same rule as provenance rule (iii) above, viewed
+from the dataset side. (b) Rejected imports
 (§3.1/§3.5) store **only** an `import_log` entry + a `REJECTED` dataset row — no observations.
 (c) Every query that produces a user-facing number joins back to `observations` + `datasets`;
 a result without a complete trace row must not be emitted (§11 rule).
@@ -494,5 +508,7 @@ workbook hash, FY2017–FY2026 scope wording, §5 representable-increment bounda
 decisions); final consistency corrections (§3.1 two-stage annual-period error classification —
 `UNSUPPORTED_YEAR_END` vs `PERIOD_STRUCTURE_MISMATCH`; §3.3 cell-value table aligned with
 formula-cell rules — formula without cached value is missing, not `TYPE_ERROR`); audit-provenance
-clarification (§3.4 nonnumeric ≠ blank; §6 observation-level provenance persisted per row). Awaiting final
+clarification (§3.4 nonnumeric ≠ blank; §6 observation-level provenance persisted per row);
+idempotency/versioning clarification (§6 dataset-version identity incl. importer version).
+Awaiting final
 user approval and separate explicit authorisation. Phase 3a remains UNAUTHORISED.*
