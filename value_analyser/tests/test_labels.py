@@ -264,6 +264,63 @@ def test_repeated_heading_rows_do_not_leak():
     assert ident.blocks[PL].rows == [17]
 
 
+@pytest.mark.parametrize(
+    "heading", ["PROFIT & LOSS", "BALANCE SHEET", "CASH FLOW:", "Cash Flow", "Quarters"]
+)
+def test_repeated_recognized_heading_reported(heading):
+    canon = normalize_label(heading)
+    canon = "cash flow:" if canon == "cash flow" else canon
+    ident = identify_blocks([
+        E(10, heading), E(11, "Sales"),
+        E(20, heading), E(21, "Tax"),
+    ])
+    assert ident.duplicate_headings == ((20, canon, 10),)
+    assert len(ident.warnings) == 1
+    w = ident.warnings[0]
+    assert w.reason_code == DUPLICATE_LABEL and w.block == canon and w.row == 20
+    # First block kept; rows after the repeat do not leak into it.
+    assert ident.blocks[canon].rows == [11]
+    assert ident.blocks[canon].heading_row == 10
+
+
+def test_each_repeat_reported_and_later_blocks_still_found():
+    ident = identify_blocks([
+        E(15, "PROFIT & LOSS"), E(17, "Sales"),
+        E(30, "PROFIT & LOSS"), E(31, "Tax"),
+        E(40, "PROFIT & LOSS"), E(41, "Interest"),
+        E(55, "BALANCE SHEET"), E(57, "Reserves"),
+        E(80, "CASH FLOW:"), E(82, "Net Cash Flow"),
+    ])
+    assert ident.duplicate_headings == ((30, PL, 15), (40, PL, 15))
+    assert [w.row for w in ident.warnings] == [30, 40]
+    assert ident.blocks[PL].rows == [17]
+    assert ident.blocks[BS].rows == [57]
+    assert ident.blocks[CF].rows == [82]
+    assert ident.missing_required == ()
+
+
+def test_repeat_inside_other_block_terminates_it():
+    ident = identify_blocks([
+        E(15, "PROFIT & LOSS"), E(17, "Sales"),
+        E(55, "BALANCE SHEET"), E(57, "Reserves"),
+        E(60, "PROFIT & LOSS"), E(61, "Borrowings"),  # repeat, not BS row
+        E(80, "CASH FLOW:"), E(82, "Net Cash Flow"),
+    ])
+    assert ident.duplicate_headings == ((60, PL, 15),)
+    assert ident.blocks[BS].rows == [57]
+    assert ident.blocks[PL].rows == [17]
+    assert ident.blocks[CF].rows == [82]
+
+
+def test_no_duplicate_heading_no_warning():
+    ident = identify_blocks([
+        E(15, "PROFIT & LOSS"), E(17, "Sales"),
+        E(55, "BALANCE SHEET"), E(57, "Reserves"),
+    ])
+    assert ident.duplicate_headings == ()
+    assert ident.warnings == ()
+
+
 # --- Face value block scoping -------------------------------------------------------
 
 
