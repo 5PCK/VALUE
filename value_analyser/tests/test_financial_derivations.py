@@ -11,6 +11,7 @@ import pytest
 from datetime import date
 from decimal import Decimal, localcontext, getcontext
 from fractions import Fraction
+from pathlib import Path
 
 from value_analyser.core.financial_derivations import (
     OPERATING_PROFIT_TERMS,
@@ -26,6 +27,9 @@ from value_analyser.recon.results import InputStatus, ReconOutcome
 
 P = date(2024, 3, 31)
 D = Decimal
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+REAL_WORKBOOK = REPO_ROOT / "uploads" / "Natl. Aluminium.xlsx"
 
 
 def comp(concept, sign, value):
@@ -340,8 +344,9 @@ def test_v1_parity_helper_agrees_with_derived_from():
 
 # --- V1 parity (real workbook) ------------------------------------------------
 
+@pytest.mark.skipif(not REAL_WORKBOOK.exists(), reason="reference workbook not present")
 def test_v1_parity_real_workbook():
-    e = extract_annual_workbook("uploads/Natl. Aluminium.xlsx")
+    e = extract_annual_workbook(REAL_WORKBOOK)
     results = run_all_reconciliations(e)
     assert len(results) == 80
     assert len({x.period_end for x in results}) == 10

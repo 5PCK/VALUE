@@ -66,8 +66,10 @@ def test_check_independence_not_evaluable_does_not_short_circuit():
     assert r[0].outcome is ReconOutcome.PASS and r[7].outcome is ReconOutcome.PASS
 
 REPO=Path(__file__).resolve().parents[2]
+REAL_WORKBOOK=REPO/"uploads"/"Natl. Aluminium.xlsx"
+@pytest.mark.skipif(not REAL_WORKBOOK.exists(), reason="reference workbook not present")
 def test_real_workbook():
-    e=extract_annual_workbook(REPO/"uploads"/"Natl. Aluminium.xlsx")
+    e=extract_annual_workbook(REAL_WORKBOOK)
     r=run_all_reconciliations(e)
     assert len(r)==80
     for x in r:
