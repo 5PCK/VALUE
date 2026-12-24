@@ -188,6 +188,10 @@ class BlockInfo:
 class BlockIdentification:
     blocks: dict[str, BlockInfo]  # canonical heading -> info (incl. quarters)
     unknown_sections: tuple[tuple[int, str], ...] = ()  # (row, normalized)
+    # Each repeated recognized heading, in row order:
+    # (row, normalized heading, first occurrence row).
+    duplicate_headings: tuple[tuple[int, str, int], ...] = ()
+    warnings: tuple[LabelWarning, ...] = ()
 
     @property
     def missing_required(self) -> tuple[str, ...]:
@@ -225,9 +229,17 @@ def identify_blocks(entries: list[LabelEntry]) -> BlockIdentification:
     ``Total`` and ``Report Date`` rows are data rows even when boldly
     styled, never headings. Rows before the first heading belong to
     no block. ``Quarters`` is recorded with ``skipped=True``.
+
+    A repeated recognized heading is reported explicitly in
+    ``duplicate_headings`` (row, normalized heading, first row) with a
+    ``DUPLICATE_LABEL`` warning; it still terminates the active
+    section so following rows cannot leak into the earlier block, and
+    neither occurrence is treated as an unambiguous block start.
     """
     blocks: dict[str, BlockInfo] = {}
     unknown: list[tuple[int, str]] = []
+    duplicates: list[tuple[int, str, int]] = []
+    warnings: list[LabelWarning] = []
     current: BlockInfo | None = None
     seen: dict[str, int] = {}
 
@@ -238,9 +250,23 @@ def identify_blocks(entries: list[LabelEntry]) -> BlockIdentification:
         canonical = _HEADING_ALIASES.get(norm)
         if canonical is not None:
             if canonical in seen:
-                # Repeated heading: keep the first block; a second one
-                # still terminates the previous section so its rows
-                # cannot leak into a financial block.
+                # Repeated heading: report explicitly (never silently
+                # pick first/last), and still terminate the active
+                # section so following rows cannot leak into a block.
+                duplicates.append((entry.row, canonical, seen[canonical]))
+                warnings.append(
+                    LabelWarning(
+                        reason_code=DUPLICATE_LABEL,
+                        detail=(
+                            f"heading {canonical!r} repeated at row {entry.row} "
+                            f"(first occurrence row {seen[canonical]}); block is "
+                            "ambiguous, following rows are not appended to "
+                            "the earlier block"
+                        ),
+                        block=canonical,
+                        row=entry.row,
+                    )
+                )
                 current = None
                 continue
             seen[canonical] = entry.row
@@ -260,7 +286,12 @@ def identify_blocks(entries: list[LabelEntry]) -> BlockIdentification:
             continue
         if current is not None:
             current.rows.append(entry.row)
-    return BlockIdentification(blocks=blocks, unknown_sections=tuple(unknown))
+    return BlockIdentification(
+        blocks=blocks,
+        unknown_sections=tuple(unknown),
+        duplicate_headings=tuple(duplicates),
+        warnings=tuple(warnings),
+    )
 
 
 # --------------------------------------------------------------------------
