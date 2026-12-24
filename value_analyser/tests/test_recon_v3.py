@@ -72,7 +72,6 @@ def _bound_ext(periods, observations, warnings=()):
         workbook_path="x", workbook_sha256="0" * 64, sheet_name="Data Sheet",
         periods=periods, observations=tuple(rebased), warnings=warnings,
         blocks=(), snapshot=snap, _capability=cap)
-    return WorkbookExtraction(workbook_path="x",workbook_sha256="0"*64,sheet_name="Data Sheet",periods=tuple(periods),observations=tuple(observations),warnings=warnings,blocks=(),snapshot=snap,_capability=cap)
 def ext(o,warnings=()): return _bound_ext((P,),o,warnings)
 def bs(total_liab="300.00", total_assets="300.00", net_block="100.00"):
     # liab: 50+150+80+20=300 ; assets: net_block+50+50+100

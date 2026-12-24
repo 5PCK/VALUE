@@ -73,7 +73,6 @@ def _bound_ext(periods, observations, warnings=()):
         workbook_path="x", workbook_sha256="0" * 64, sheet_name="Data Sheet",
         periods=periods, observations=tuple(rebased), warnings=warnings,
         blocks=(), snapshot=snap, _capability=cap)
-    return WorkbookExtraction(workbook_path="x",workbook_sha256="0"*64,sheet_name="Data Sheet",periods=tuple(periods),observations=tuple(observations),warnings=warnings,blocks=(),snapshot=snap,_capability=cap)
 def ext(o): return _bound_ext((P,),o)
 
 @pytest.mark.parametrize("prec",[1,6,28,50])

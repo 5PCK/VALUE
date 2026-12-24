@@ -20,6 +20,7 @@ from value_analyser.core.financial_derivations import (
     OperatingProfitDerivation,
     derive_operating_profit,
 )
+from value_analyser.importer.labels import normalize_label
 from value_analyser.importer.snapshot import BlockBoundarySnapshot, LabelRowSnapshot, _mint_snapshot, _new_capability
 from value_analyser.importer.workbook_reader import (
     ANNUAL, CellObservation, WorkbookExtraction, extract_annual_workbook,

@@ -72,7 +72,6 @@ def _bound_ext(periods, observations, warnings=()):
         workbook_path="x", workbook_sha256="0" * 64, sheet_name="Data Sheet",
         periods=periods, observations=tuple(rebased), warnings=warnings,
         blocks=(), snapshot=snap, _capability=cap)
-    return WorkbookExtraction(workbook_path="x",workbook_sha256="0"*64,sheet_name="Data Sheet",periods=tuple(periods),observations=tuple(observations),warnings=warnings,blocks=(),snapshot=snap,_capability=cap)
 def ext(o): return _bound_ext((P,),o)
 def make(ocf="100.00",inv="-30.00",fin="-20.00",net="50.00"): return ext([obs("Cash from Operating Activity",Decimal(ocf)),obs("Cash from Investing Activity",Decimal(inv)),obs("Cash from Financing Activity",Decimal(fin)),obs("Net Cash Flow",Decimal(net))])
 

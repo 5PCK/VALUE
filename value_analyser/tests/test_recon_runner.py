@@ -33,6 +33,10 @@ def _bound_ext(periods, observations, warnings=()):
     # (row, raw label). Normalized labels use normalize_label (approved rules).
     periods = tuple(periods)
     period_to_column = tuple((i + 2, p) for i, p in enumerate(periods))
+    # Gate D.1.10: every observation's column must map (in the snapshot) to
+    # its own period_end. Derive each column from period_to_column; fail
+    # loudly if an observation's period is absent from the mapping.
+    column_by_period = {p: column for column, p in period_to_column}
     rows_by_block = {}
     label_by_row = {}
     row_by_raw = {}
@@ -55,9 +59,14 @@ def _bound_ext(periods, observations, warnings=()):
             row_by_raw[raw] = new_row
             if new_row >= next_row:
                 next_row = new_row + 1
-        if new_row != o.source_row:
-            o = replace(o, source_row=new_row,
-                        source_coordinate=f"{o.source_coordinate[0]}{new_row}")
+        if o.period_end not in column_by_period:
+            raise AssertionError(
+                f"observation period {o.period_end!r} has no column in "
+                f"period_to_column {period_to_column!r}")
+        new_column = column_by_period[o.period_end]
+        if new_row != o.source_row or new_column != o.source_column:
+            o = replace(o, source_row=new_row, source_column=new_column,
+                        source_coordinate=f"{chr(64 + new_column)}{new_row}")
         rebased.append(o)
         rows_by_block.setdefault(o.block, set()).add(new_row)
         existing = label_by_row.get(new_row)
@@ -86,7 +95,6 @@ def _bound_ext(periods, observations, warnings=()):
         workbook_path="x", workbook_sha256="0" * 64, sheet_name="Data Sheet",
         periods=periods, observations=tuple(rebased), warnings=warnings,
         blocks=(), snapshot=snap, _capability=cap)
-    return WorkbookExtraction(workbook_path="x",workbook_sha256="0"*64,sheet_name="Data Sheet",periods=tuple(periods),observations=tuple(observations),warnings=warnings,blocks=(),snapshot=snap,_capability=cap)
 def ext(periods):
     o=[]
     for p in periods: o+=all_obs(p)

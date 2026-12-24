@@ -75,7 +75,6 @@ def _bound_ext(periods, observations, warnings=()):
         workbook_path="x", workbook_sha256="0" * 64, sheet_name="Data Sheet",
         periods=periods, observations=tuple(rebased), warnings=warnings,
         blocks=(), snapshot=snap, _capability=cap)
-    return WorkbookExtraction(workbook_path="x",workbook_sha256="0"*64,sheet_name="Data Sheet",periods=tuple(periods),observations=tuple(observations),warnings=warnings,blocks=(),snapshot=snap,_capability=cap)
 def ext(o,warnings=(),periods=(P,)): return _bound_ext(periods,o,warnings)
 def v2_without_tax(warnings):
     return ext([obs("Profit before tax",Decimal("100")),obs("Net profit",Decimal("80"))],warnings=warnings)
