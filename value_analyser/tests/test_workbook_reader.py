@@ -489,8 +489,9 @@ def test_real_workbook_matches_extracted_csv():
     for concept, values in csv_rows.items():
         if concept == "Report Date":
             continue
-        if concept == "Price":
-            continue  # not an annual-block financial concept in Phase 3a
+        if concept in ("Price", "Adjusted Equity Shares in Cr"):
+            continue  # post-CASH FLOW: metadata, excluded by C3
+
         obs_by_period = {o.period_end: o for o in ext.by_concept(concept)}
         assert obs_by_period, f"concept {concept!r} missing from extraction"
         for period, raw in zip(ext.periods, values):
@@ -506,6 +507,245 @@ def test_real_workbook_matches_extracted_csv():
     fv = ext.by_concept("Face value")
     assert fv and all(o.value == Decimal("5") for o in fv)
     assert all(o.block == "balance sheet" for o in fv)
+    # Post-CF metadata (PRICE:/DERIVED: sections) excluded by C3.
+    concepts = {o.concept for o in ext.observations}
+    assert "Price" not in concepts and "PRICE:" not in concepts
+    assert "Adjusted Equity Shares in Cr" not in concepts and "DERIVED:" not in concepts
     # Both Totals alias-resolved.
     assert ext.get("Total (liabilities side)", date(2017, 3, 31)).value == Decimal("14501.65")
     assert ext.get("Total (assets side)", date(2017, 3, 31)).value == Decimal("14501.65")
+
+
+# --- Task 2 corrections C1-C9 --------------------------------------------------
+# Synthetic workbooks in this section need package shapes the base
+# helper cannot express (custom rel targets, styles, workbookPr,
+# malformed parts); build them with a local raw-ZIP helper.
+
+def _custom_xlsx(tmp_path, rows_xml, *, rel_target="worksheets/sheet1.xml",
+                 workbook_extra="", shared_strings_xml=None, styles_xml=None,
+                 sheet_xml_override=None, omit_sheet=False, name="book.xlsx"):
+    sheet_xml = sheet_xml_override or (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        f"<sheetData>{rows_xml}</sheetData></worksheet>"
+    )
+    workbook_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        f"{workbook_extra}"
+        '<sheets><sheet name="Data Sheet" sheetId="1" r:id="rId1"/></sheets></workbook>'
+    )
+    rels_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        f'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="{escape(rel_target)}"/></Relationships>'
+    )
+    path = tmp_path / name
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("xl/workbook.xml", workbook_xml)
+        zf.writestr("xl/_rels/workbook.xml.rels", rels_xml)
+        if not omit_sheet:
+            zf.writestr("xl/worksheets/sheet1.xml", sheet_xml)
+        if shared_strings_xml is not None:
+            zf.writestr("xl/sharedStrings.xml", shared_strings_xml)
+        if styles_xml is not None:
+            zf.writestr("xl/styles.xml", styles_xml)
+    return path
+
+
+BOLD_STYLES = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+    "<fonts>"
+    "<font><sz val=\"11\"/><name val=\"Calibri\"/></font>"
+    "<font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font>"
+    "</fonts>"
+    "<cellXfs>"
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+    '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+    "</cellXfs></styleSheet>"
+)
+
+
+def _bold_label(ref, text):
+    return f'<c r="{ref}" s="1" t="inlineStr"><is><t>{escape(text)}</t></is></c>'
+
+
+# C1 — canonical concepts
+def test_c1_whitespace_and_case_map_to_canonical(tmp_path):
+    rows = annual_rows().replace(">Sales<", ">  SALES  <")
+    ext = extract_annual_workbook(write(tmp_path, rows))
+    sales = ext.by_concept("Sales")
+    assert [o.value for o in sales] == [Decimal("100"), Decimal("101")]
+    assert sales[0].source_label_raw == "  SALES  "  # raw preserved
+    assert sales[0].source_label_normalized == "sales"
+
+
+def test_c1_internal_whitespace_collapses_to_canonical(tmp_path):
+    rows = annual_rows().replace(
+        "Cash from Operating Activity", "Cash   from\t Operating   Activity"
+    )
+    ext = extract_annual_workbook(write(tmp_path, rows))
+    obs = ext.by_concept("Cash from Operating Activity")
+    assert obs and all(o.value == Decimal("7") for o in obs)
+    assert obs[0].source_label_raw == "Cash   from\t Operating   Activity"
+
+
+def test_c1_punctuation_variant_does_not_match_canonical(tmp_path):
+    rows = annual_rows().replace(">Sales<", ">Sales.<")
+    ext = extract_annual_workbook(write(tmp_path, rows))
+    assert ext.by_concept("Sales") == ()
+    dotted = ext.by_concept("Sales.")
+    assert dotted and dotted[0].value == Decimal("100")
+
+
+# C2 — shared formulas (presence of <f>, not its text)
+def _shared_formula_rows() -> str:
+    rows = [
+        _row_xml(1, [_label_cell("A1", "PROFIT & LOSS")]),
+        report_date_row(2, [date(2017, 3, 31), date(2018, 3, 31)]),
+        _row_xml(3, [_label_cell("A3", "Sales"),
+                     '<c r="B3"><f t="shared" ref="B3:C3" si="0">B2*2</f><v>42</v></c>',
+                     '<c r="C3"><f t="shared" si="0"/><v>43</v></c>']),
+        _row_xml(4, [_label_cell("A4", "NoCache"),
+                     '<c r="B4"><f t="shared" si="0"/></c>', '<c r="C4"><v>7</v></c>']),
+        _row_xml(5, [_label_cell("A5", "TextCache"),
+                     '<c r="B5" t="str"><f t="shared" si="0"/><v>oops</v></c>', '<c r="C5"><v>7</v></c>']),
+        _row_xml(6, [_label_cell("A6", "Ordinary"),
+                     '<c r="B6"><f>B2+1</f><v>9</v></c>', '<c r="C6"><v>7</v></c>']),
+        _row_xml(10, [_label_cell("A10", "BALANCE SHEET")]),
+        report_date_row(11, [date(2017, 3, 31), date(2018, 3, 31)]),
+        _row_xml(30, [_label_cell("A30", "CASH FLOW:")]),
+        report_date_row(31, [date(2017, 3, 31), date(2018, 3, 31)]),
+    ]
+    return "".join(rows)
+
+
+def test_c2_shared_formula_presence_and_provenance(tmp_path):
+    ext = extract_annual_workbook(make_xlsx(tmp_path / "s.xlsx", _shared_formula_rows()))
+    b = ext.get("Sales", date(2017, 3, 31))  # master shared formula, numeric cache
+    assert b.value == Decimal("42") and b.raw_cell_type == "formula-numeric-cache"
+    assert b.source_formula == "B2*2" and b.reason_code is None
+    c = ext.get("Sales", date(2018, 3, 31))  # shared follower: <f .../> no text
+    assert c.value == Decimal("43") and c.raw_cell_type == "formula-numeric-cache"
+    assert c.source_formula is None
+    nc = ext.get("NoCache", date(2017, 3, 31))  # shared formula, no cached <v>
+    assert nc.value is None and nc.is_missing and not nc.is_type_error
+    assert nc.raw_cell_type == "formula-no-cache"
+    assert nc.reason_code == "FORMULA_WITHOUT_CACHED_VALUE"
+    tc = ext.get("TextCache", date(2017, 3, 31))  # shared formula, text cache
+    assert tc.value is None and tc.is_type_error
+    assert tc.raw_cell_type == "formula-nonnumeric-cache"
+    assert tc.raw_source_value == "oops" and tc.reason_code == NON_NUMERIC_VALUE
+    o = ext.get("Ordinary", date(2017, 3, 31))  # ordinary formula unchanged
+    assert o.value == Decimal("9") and o.source_formula == "B2+1"
+    assert o.raw_cell_type == "formula-numeric-cache"
+
+
+# C3 — unknown heading-styled sections terminate financial blocks
+def test_c3_unknown_sections_excluded(tmp_path):
+    rows = annual_rows()
+    rows = rows.replace(_label_cell("A1", "PROFIT & LOSS"), _bold_label("A1", "PROFIT & LOSS"))
+    tail = "".join([
+        _row_xml(90, [_bold_label("A90", "PRICE:")]),
+        _row_xml(91, [_label_cell("A91", "Price"), _num_cell("B91", "76.5"), _num_cell("C91", "386.1")]),
+        _row_xml(92, [_bold_label("A92", "DERIVED:")]),
+        _row_xml(93, [_label_cell("A93", "Adjusted Equity Shares in Cr"), _num_cell("B93", "183")]),
+    ])
+    path = _custom_xlsx(tmp_path, rows + tail, styles_xml=BOLD_STYLES)
+    ext = extract_annual_workbook(path)
+    concepts = {o.concept for o in ext.observations}
+    assert "Price" not in concepts and "PRICE:" not in concepts
+    assert "DERIVED:" not in concepts and "Adjusted Equity Shares in Cr" not in concepts
+    assert ext.by_concept("Cash from Operating Activity")  # CF block intact
+
+
+def test_c3_unknown_section_between_blocks_still_finds_later_blocks(tmp_path):
+    rows = annual_rows().replace(_label_cell("A10", "BALANCE SHEET"), _bold_label("A10", "BALANCE SHEET"))
+    meta = _row_xml(9, [_bold_label("A9", "META")])
+    rows = rows.replace(_row_xml(30, [_label_cell("A30", "CASH FLOW:")]),
+                          meta + _row_xml(30, [_label_cell("A30", "CASH FLOW:")]))
+    path = _custom_xlsx(tmp_path, rows, styles_xml=BOLD_STYLES)
+    ext = extract_annual_workbook(path)
+    assert ext.by_concept("Cash from Operating Activity")
+    assert ext.by_concept("Total (liabilities side)")
+
+
+# C4 — Total predecessors must be exactly one each
+def test_c4_duplicate_other_liabilities_unresolved(tmp_path):
+    dup = _row_xml(16, [_label_cell("A16", "Other Liabilities"), _num_cell("B16", "10"), _num_cell("C16", "10")])
+    ext = extract_annual_workbook(write(tmp_path, annual_rows(bs_extra=dup)))
+    assert ext.by_concept("Total (liabilities side)") == ()
+    assert ext.by_concept("Total (assets side)") == ()
+    assert any(w.reason_code == AMBIGUOUS_LABEL for w in ext.warnings)
+
+
+def test_c4_duplicate_other_assets_unresolved(tmp_path):
+    dup = _row_xml(16, [_label_cell("A16", "Other Assets"), _num_cell("B16", "20"), _num_cell("C16", "20")])
+    ext = extract_annual_workbook(write(tmp_path, annual_rows(bs_extra=dup)))
+    assert ext.by_concept("Total (liabilities side)") == ()
+    assert ext.by_concept("Total (assets side)") == ()
+    assert any(w.reason_code == AMBIGUOUS_LABEL for w in ext.warnings)
+
+
+# C5/C6/C7/C8/C9 — package robustness
+@pytest.mark.parametrize("target", ["worksheets/sheet1.xml", "./worksheets/sheet1.xml",
+                                    "../xl/worksheets/sheet1.xml", "/xl/worksheets/sheet1.xml"])
+def test_c5_rel_target_resolution(tmp_path, target):
+    ext = extract_annual_workbook(_custom_xlsx(tmp_path, annual_rows(), rel_target=target))
+    assert ext.by_concept("Sales")
+
+
+def test_c6_invalid_shared_string_index_rejected(tmp_path):
+    shared_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        "<si><t>only</t></si></sst>"
+    )
+    rows = annual_rows().replace('<c r="B3"><v>100</v></c>', '<c r="B3" t="s"><v>99</v></c>')
+    with pytest.raises(Exception) as excinfo:
+        extract_annual_workbook(_custom_xlsx(tmp_path, rows, shared_strings_xml=shared_xml))
+    assert excinfo.value.code == "MALFORMED_WORKBOOK"
+    assert excinfo.value.__cause__ is not None
+
+
+def test_c7_date1904_rejected(tmp_path):
+    path = _custom_xlsx(tmp_path, annual_rows(), workbook_extra='<workbookPr date1904="1"/>')
+    with pytest.raises(Exception) as excinfo:
+        extract_annual_workbook(path)
+    assert excinfo.value.code == "UNSUPPORTED_DATE_SYSTEM"
+
+
+def test_c8_missing_sheet_part_wrapped(tmp_path):
+    path = _custom_xlsx(tmp_path, annual_rows(), omit_sheet=True)
+    with pytest.raises(Exception) as excinfo:
+        extract_annual_workbook(path)
+    assert excinfo.value.code == "MALFORMED_WORKBOOK"
+    assert isinstance(excinfo.value.__cause__, KeyError)
+
+
+def test_c8_malformed_xml_wrapped(tmp_path):
+    path = _custom_xlsx(tmp_path, "", sheet_xml_override="<worksheet><sheetData>")
+    with pytest.raises(Exception) as excinfo:
+        extract_annual_workbook(path)
+    assert excinfo.value.code == "MALFORMED_WORKBOOK"
+    assert excinfo.value.__cause__ is not None
+
+
+def test_c8_not_a_zip_wrapped(tmp_path):
+    path = tmp_path / "bad.xlsx"
+    path.write_bytes(b"not a zip package")
+    with pytest.raises(Exception) as excinfo:
+        extract_annual_workbook(path)
+    assert excinfo.value.code == "MALFORMED_WORKBOOK"
+    assert excinfo.value.__cause__ is not None
+
+
+def test_c9_duplicate_cell_coordinate_rejected(tmp_path):
+    rows = annual_rows().replace('<c r="C3"><v>101</v></c>',
+                                  '<c r="C3"><v>101</v></c><c r="C3"><v>999</v></c>')
+    with pytest.raises(Exception) as excinfo:
+        extract_annual_workbook(write(tmp_path, rows))
+    assert excinfo.value.code == "MALFORMED_WORKBOOK"
+    assert "C3" in str(excinfo.value)
