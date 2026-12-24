@@ -345,7 +345,9 @@ def test_w2_downgrade_on_empty_evidence():
              evidence_reference="")
     assert v.assertion_warnings == (BASIS_ASSERTION_DOWNGRADED,)
     assert v.basis_verification_status is BasisVerificationStatus.UNVERIFIED
-    assert "BASIS_ASSERTION_DOWNGRADED" in v.identity_key()[2:] or True
+    assert v.identity_key()[2] == "UNVERIFIED"
+    assert v.evidence_reference == ""
+    assert BASIS_ASSERTION_DOWNGRADED not in v.identity_key()
 
 
 def test_w3_downgrade_whitespace_preserved_verbatim():
@@ -402,3 +404,72 @@ def test_identity_key_exact_tuple_shape():
     )
     assert len(key) == 9
     assert "P" not in key
+
+
+# --- C1-C3 independent-review corrections --------------------------------------
+
+
+class _FakeUnit:
+    """Non-string whose equality claims to equal "INR_CRORE"."""
+
+    def __eq__(self, other):
+        return other == "INR_CRORE"
+
+    def __repr__(self):
+        return "<FakeUnit>"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        HASH_A + "\n",
+        HASH_A + "\r\n",
+        "A" * 64,
+        "a" * 63,
+        "a" * 65,
+    ],
+)
+@pytest.mark.parametrize("field", ["workbook_sha256", "dictionary_sha256"])
+def test_c1_hash_trailing_newline_and_format_strict(field, bad):
+    with pytest.raises(DatasetValidationError):
+        make(**{field: bad})
+
+
+@pytest.mark.parametrize("field", ["workbook_sha256", "dictionary_sha256"])
+def test_c1_valid_64_lowercase_hash_accepted(field):
+    assert getattr(make(**{field: HASH_A}), field) == HASH_A
+
+
+def test_c2_fake_unit_rejected_by_both_classes():
+    fake = _FakeUnit()
+    assert fake == "INR_CRORE"  # sanity: custom equality really returns True
+    with pytest.raises(DatasetValidationError):
+        make(asserted_unit=fake)
+    with pytest.raises(DatasetValidationError):
+        DatasetAssertions(
+            statement_basis=StatementBasis.UNKNOWN,
+            basis_verification_status=BasisVerificationStatus.UNVERIFIED,
+            evidence_scope="", evidence_reference="", asserted_unit=fake,
+        )
+
+
+def test_c2_genuine_unit_and_none_accepted():
+    assert make(asserted_unit="INR_CRORE").asserted_unit == "INR_CRORE"
+    rejected = make(
+        asserted_unit=None, status=DatasetStatus.REJECTED, rejection_reason="x"
+    )
+    assert rejected.asserted_unit is None
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [None, 123, b"2691ce5ccc4c7d0885a388c78f6d9e623dda8cf96760512933c7b748ea538922", ["x"], "", NALCO_HASH.upper(), HASH_A],
+)
+def test_c3_pre_registered_only_exact_hash(bad):
+    assert pre_registered_assertion(bad) is None
+
+
+def test_c3_pre_registered_exact_hash_returns_bundle():
+    bundle = pre_registered_assertion(NALCO_HASH)
+    assert bundle is not None
+    assert bundle.assertion_provenance == PRE_REGISTERED_PROVENANCE
