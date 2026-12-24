@@ -1,11 +1,14 @@
 """Focused tests for value_analyser.core.money (Task 1).
 
 Covers parsing exactness, float/bool/None rejection, HALF_UP display
-rounding, and exact (unrounded) averaging per MD-VALUE v1.2 §10.4/PDA-4.
+rounding, and exact (unrounded) averaging per MD-VALUE v1.2 §10.4/PDA-4,
+plus the authorized precision corrections: context-independent exact
+averages, large-value display rounding, non-finite rejection, and the
+strict stored-number syntax for parse_decimal.
 No workbook or database fixtures — pure helper tests only.
 """
 
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 import pytest
 
@@ -44,7 +47,11 @@ def test_parse_preserves_additional_decimal_places(raw, expected_exponent):
 
 
 def test_parse_decimal_passthrough():
-    assert parse_decimal(Decimal("3.140")) == Decimal("3.140")
+    value = parse_decimal(Decimal("3.140"))
+    assert value == Decimal("3.140")
+    # Exponent is preserved on the Decimal path too (equality alone
+    # would also pass for Decimal("3.14")).
+    assert value.as_tuple().exponent == -3
 
 
 def test_large_financial_numbers_without_precision_loss():
@@ -62,6 +69,13 @@ def test_negative_zero_normalized(raw):
     value = parse_decimal(raw)
     assert value == Decimal("0")
     assert str(value) == "0"  # never "-0" / "-0.00"
+
+
+@pytest.mark.parametrize("raw", [Decimal("-0"), Decimal("-0.00"), Decimal("-0.0E3")])
+def test_negative_zero_decimal_passthrough_normalized(raw):
+    value = parse_decimal(raw)
+    assert value == Decimal("0")
+    assert str(value) == "0"
 
 
 # --- parse_decimal: rejection ---------------------------------------------------
@@ -96,6 +110,81 @@ def test_parse_rejects_int():
     # Integers carry no source scale; callers must pass the string form.
     with pytest.raises(TypeError):
         parse_decimal(100)
+
+
+@pytest.mark.parametrize(
+    "raw", [Decimal("NaN"), Decimal("Infinity"), Decimal("-Infinity"), Decimal("sNaN")]
+)
+def test_parse_rejects_non_finite_decimal(raw):
+    with pytest.raises(ValueError):
+        parse_decimal(raw)
+
+
+# --- parse_decimal: strict stored-number syntax (Task 1 corrections) ---------
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("4550.50", "4550.50"),
+        ("-42.5", "-42.5"),
+        ("+5", "5"),
+        ("0", "0"),
+        (".5", "0.5"),
+        ("5.", "5"),
+        ("-.5", "-0.5"),
+        ("1e3", "1E+3"),
+        ("1E3", "1E+3"),
+        ("1.5e-2", "0.015"),
+        ("-1.235E-2", "-0.01235"),
+        ("+2.5E+2", "2.5E+2"),
+        ("00012.30", "12.30"),
+    ],
+)
+def test_parse_accepts_strict_syntax_forms(raw, expected):
+    # Accepted: optional sign, ordinary decimal or scientific notation,
+    # no underscores, no surrounding whitespace.
+    value = parse_decimal(raw)
+    assert value == Decimal(expected)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        " 12.30",  # leading whitespace
+        "12.30 ",  # trailing whitespace
+        " 12.30 ",
+        "\t12.30",
+        "12.30\n",
+        "1_000",  # underscores
+        "1_000.00",
+        "_100",
+        "100_",
+        "1,234.56",  # thousands separator
+        "12 34",  # internal whitespace
+        "",  # empty
+        " ",  # whitespace only
+        "+",  # sign only
+        "-",
+        ".",  # dot only
+        "+.",
+        "-.",
+        "e3",  # exponent without mantissa
+        "1e",  # exponent without digits
+        "1e+",
+        "1e-",
+        "1.2.3",
+        "12a3",
+        "abc",
+        "NaN",
+        "Infinity",
+        "-inf",
+        "0x10",
+    ],
+)
+def test_parse_rejects_non_strict_syntax(raw):
+    with pytest.raises(ValueError):
+        parse_decimal(raw)
 
 
 # --- display_round --------------------------------------------------------------
@@ -152,6 +241,39 @@ def test_display_round_rejects_non_decimal_value(value):
         display_round(value, 2)
 
 
+@pytest.mark.parametrize(
+    "raw,places,expected",
+    [
+        # More significant digits than the default 28-digit context:
+        # must round, must not raise decimal.InvalidOperation.
+        ("123456789012345678901234567890.125", 2, "123456789012345678901234567890.13"),
+        ("123456789012345678901234567890.124", 2, "123456789012345678901234567890.12"),
+        ("-123456789012345678901234567890.125", 2, "-123456789012345678901234567890.13"),
+        ("9999999999999999999999999999.999", 2, "10000000000000000000000000000.00"),
+        ("9999999999999999999999999999.995", 2, "10000000000000000000000000000.00"),
+        ("1.0000000000000000000000000005", 27, "1.000000000000000000000000001"),
+    ],
+)
+def test_display_round_large_values_no_invalid_operation(raw, places, expected):
+    assert display_round(Decimal(raw), places) == Decimal(expected)
+
+
+def test_display_round_independent_of_ambient_context():
+    # A caller-lowered context precision must not corrupt display rounding.
+    with localcontext() as ctx:
+        ctx.prec = 5
+        assert display_round(Decimal("123456.789"), 2) == Decimal("123456.79")
+        assert display_round(Decimal("1.235"), 2) == Decimal("1.24")
+
+
+@pytest.mark.parametrize(
+    "value", [Decimal("NaN"), Decimal("Infinity"), Decimal("-Infinity")]
+)
+def test_display_round_rejects_non_finite(value):
+    with pytest.raises(ValueError):
+        display_round(value, 2)
+
+
 # --- exact_average ---------------------------------------------------------------
 
 
@@ -180,6 +302,76 @@ def test_exact_average_rejects_bool_and_none():
         exact_average(True, Decimal("2"))
     with pytest.raises(TypeError):
         exact_average(Decimal("2"), None)
+
+
+@pytest.mark.parametrize(
+    "a,b,expected",
+    [
+        # Operands beyond the default 28-significant-digit context:
+        # under ambient-context arithmetic these silently rounded.
+        (
+            "123456789012345678901234567891",
+            "123456789012345678901234567893",
+            "123456789012345678901234567892",
+        ),
+        (
+            "123456789012345678901234567890.12",
+            "123456789012345678901234567890.14",
+            "123456789012345678901234567890.13",
+        ),
+        (
+            "9999999999999999999999999999.01",
+            "9999999999999999999999999999.03",
+            "9999999999999999999999999999.02",
+        ),
+        (
+            "0.123456789012345678901234567895",
+            "0.123456789012345678901234567897",
+            "0.123456789012345678901234567896",
+        ),
+        (
+            "2.0000000000000000000000000005",
+            "2.0000000000000000000000000005",
+            "2.0000000000000000000000000005",
+        ),
+        ("-5.005", "5.005", "0"),
+        ("1E+30", "1E+30", "1E+30"),
+        ("0.01", "0.02", "0.015"),
+    ],
+)
+def test_exact_average_high_precision_operands(a, b, expected):
+    # Equality against the independently stated exact expected value is
+    # the check (no context arithmetic is used to "verify" the result).
+    assert exact_average(Decimal(a), Decimal(b)) == Decimal(expected)
+
+
+def test_exact_average_independent_of_ambient_context():
+    # Under a lowered caller context, (a + b) / 2 would round; the
+    # helper must not.
+    with localcontext() as ctx:
+        ctx.prec = 5
+        assert exact_average(Decimal("123456.789"), Decimal("123456.791")) == Decimal(
+            "123456.79"
+        )
+        assert exact_average(Decimal("8.81"), Decimal("8.82")) == Decimal("8.815")
+
+
+def test_exact_average_symmetric_and_negative_values():
+    assert exact_average(Decimal("-8.82"), Decimal("-8.81")) == Decimal("-8.815")
+    assert exact_average(Decimal("8.82"), Decimal("8.81")) == Decimal("8.815")
+
+
+@pytest.mark.parametrize(
+    "a,b",
+    [
+        (Decimal("NaN"), Decimal("2")),
+        (Decimal("Infinity"), Decimal("2")),
+        (Decimal("2"), Decimal("-Infinity")),
+    ],
+)
+def test_exact_average_rejects_non_finite(a, b):
+    with pytest.raises(ValueError):
+        exact_average(a, b)
 
 
 # --- constants -------------------------------------------------------------------
