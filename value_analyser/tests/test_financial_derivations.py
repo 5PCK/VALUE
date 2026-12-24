@@ -64,10 +64,9 @@ def test_helper_change_in_inventory_sign():
 def test_helper_exact_beyond_default_precision():
     big = D("123456789012345678901234567890.55")
     r = derive_operating_profit(full_components(Sales=big))
-    # Exact oracle via Fraction (ambient Decimal arithmetic would round at prec 28).
-    from value_analyser.core.financial_derivations import _fraction_to_decimal
-    fr = Fraction(big) - 7100 + 100 - 2000 - 300 - 100 - Fraction(D("63.58")) - 100
-    assert r.value == _fraction_to_decimal(fr)
+    # Independent oracle: hand-computed literal (big - 9563.58), NOT the
+    # production _fraction_to_decimal helper (R-5 Correction B).
+    assert r.value == D("123456789012345678901234558326.97")
 
 
 @pytest.mark.parametrize("prec", [1, 6, 28, 50])
@@ -193,6 +192,46 @@ def test_derivation_object_validation():
         OperatingProfitDerivation(D("NaN"), good, ())
     with pytest.raises(TypeError):
         OperatingProfitDerivation(None, good, "Sales")
+
+
+def test_derivation_constructor_invariants():  # R-5 Correction A
+    good = full_components()
+    # Consistent constructions still accepted (incl. list snapshot).
+    OperatingProfitDerivation(D("4550.50"), good, ())
+    OperatingProfitDerivation(D("4550.50"), list(good), [])
+    missing_comps = list(good)
+    missing_comps[2] = comp("Change in Inventory", 1, None)
+    OperatingProfitDerivation(None, tuple(missing_comps), ("Change in Inventory",))
+    # Wrong length.
+    with pytest.raises(ValueError):
+        OperatingProfitDerivation(D("1"), good[:7], ())
+    with pytest.raises(ValueError):
+        OperatingProfitDerivation(None, good + (good[0],), ())
+    # Wrong canonical order / unknown concept / wrong sign.
+    swapped = list(good); swapped[0], swapped[1] = swapped[1], swapped[0]
+    with pytest.raises(ValueError):
+        OperatingProfitDerivation(D("1"), tuple(swapped), ())
+    unknown = list(good); unknown[0] = comp("Revenue", 1, D("1"))
+    with pytest.raises(ValueError):
+        OperatingProfitDerivation(D("1"), tuple(unknown), ())
+    wrong_sign = list(good); wrong_sign[0] = comp("Sales", -1, D("1"))
+    with pytest.raises(ValueError):
+        OperatingProfitDerivation(D("1"), tuple(wrong_sign), ())
+    # missing_concepts inconsistent with component None values.
+    with pytest.raises(ValueError):  # claims missing, none are
+        OperatingProfitDerivation(None, good, ("Sales",))
+    with pytest.raises(ValueError):  # a component is None, not named
+        OperatingProfitDerivation(None, tuple(missing_comps), ())
+    with pytest.raises(ValueError):  # wrong concept named
+        OperatingProfitDerivation(None, tuple(missing_comps), ("Sales",))
+    with pytest.raises(ValueError):  # right concept, wrong order (two missing)
+        two = list(good); two[7] = comp("Other Expenses", -1, None); two[1] = comp("Raw Material Cost", -1, None)
+        OperatingProfitDerivation(None, tuple(two), ("Other Expenses", "Raw Material Cost"))
+    # value/missing inconsistency.
+    with pytest.raises(ValueError):  # value present but missing named
+        OperatingProfitDerivation(D("1"), tuple(missing_comps), ("Change in Inventory",))
+    with pytest.raises(ValueError):  # value None but nothing missing
+        OperatingProfitDerivation(None, good, ())
 
 
 # --- V1 parity (synthetic) ---------------------------------------------------

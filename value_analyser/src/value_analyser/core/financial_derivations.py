@@ -172,6 +172,32 @@ class OperatingProfitDerivation:
                 raise ValueError(
                     f"OperatingProfitDerivation.value must be finite, got {self.value!r}"
                 )
+        # Constructor invariants (R-5 Correction A): exactly the eight
+        # canonical components in order/sign, missing_concepts exactly
+        # the canonical-ordered None-valued concepts, and value is
+        # None iff missing_concepts is non-empty.
+        if len(comps) != len(OPERATING_PROFIT_TERMS):
+            raise ValueError(
+                f"OperatingProfitDerivation.components must contain {len(OPERATING_PROFIT_TERMS)} components, got {len(comps)}"
+            )
+        for comp, (concept, sign) in zip(comps, OPERATING_PROFIT_TERMS):
+            if comp.concept != concept:
+                raise ValueError(
+                    f"OperatingProfitDerivation.components: expected concept {concept!r} in canonical order, got {comp.concept!r}"
+                )
+            if comp.sign != sign:
+                raise ValueError(
+                    f"OperatingProfitDerivation.components: concept {concept!r} must have sign {sign}, got {comp.sign!r}"
+                )
+        expected_missing = tuple(c.concept for c in comps if c.value is None)
+        if missing != expected_missing:
+            raise ValueError(
+                f"OperatingProfitDerivation.missing_concepts must equal {expected_missing!r}, got {missing!r}"
+            )
+        if (self.value is None) != bool(expected_missing):
+            raise ValueError(
+                "OperatingProfitDerivation.value must be None iff missing_concepts is non-empty"
+            )
         # Snapshot caller-owned sequences; never retain by reference.
         object.__setattr__(self, "components", comps)
         object.__setattr__(self, "missing_concepts", missing)
