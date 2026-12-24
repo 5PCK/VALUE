@@ -182,6 +182,15 @@ class BlockInfo:
     heading_row: int
     rows: list[int] = field(default_factory=list)  # data rows in this block
     skipped: bool = False  # True for Quarters (Option A: never imported)
+    # True when this heading occurred more than once. The block is
+    # retained in ``blocks`` for diagnosis but is ambiguous and must
+    # never be consumed as an ordinary usable annual block.
+    ambiguous: bool = False
+
+    @property
+    def is_usable_annual(self) -> bool:
+        """Usable as an ordinary annual block (not skipped, not ambiguous)."""
+        return not self.skipped and not self.ambiguous
 
 
 @dataclass
@@ -197,8 +206,22 @@ class BlockIdentification:
     def missing_required(self) -> tuple[str, ...]:
         return tuple(h for h in BLOCK_LABELS if h not in self.blocks)
 
+    @property
+    def ambiguous_blocks(self) -> tuple[str, ...]:
+        """Recognized headings whose block is ambiguous (heading repeated)."""
+        return tuple(k for k, v in self.blocks.items() if v.ambiguous)
+
+    @property
+    def has_ambiguous_required(self) -> bool:
+        return any(
+            h in self.blocks and self.blocks[h].ambiguous for h in BLOCK_LABELS
+        )
+
     def annual_blocks(self) -> dict[str, BlockInfo]:
-        return {k: v for k, v in self.blocks.items() if not v.skipped}
+        """Only ordinary usable annual blocks: excludes Quarters (skipped)
+        and any ambiguous block. Ambiguous blocks remain inspectable via
+        ``blocks``/``ambiguous_blocks`` for diagnosis."""
+        return {k: v for k, v in self.blocks.items() if v.is_usable_annual}
 
 
 @dataclass(frozen=True)
@@ -251,8 +274,11 @@ def identify_blocks(entries: list[LabelEntry]) -> BlockIdentification:
         if canonical is not None:
             if canonical in seen:
                 # Repeated heading: report explicitly (never silently
-                # pick first/last), and still terminate the active
-                # section so following rows cannot leak into a block.
+                # pick first/last), mark the block ambiguous so it can
+                # never be consumed as an ordinary usable annual block,
+                # and still terminate the active section so following
+                # rows cannot leak into a block.
+                blocks[canonical].ambiguous = True
                 duplicates.append((entry.row, canonical, seen[canonical]))
                 warnings.append(
                     LabelWarning(
