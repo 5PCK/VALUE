@@ -40,10 +40,18 @@ def test_v3_aggregate_worst_of():
     # V3a ROUNDING, V3b PASS, V3c (299.98-300)=-0.02 MISMATCH -> aggregate MISMATCH
     assert a.outcome is ReconOutcome.MISMATCH
 def test_v3_aggregate_not_evaluable_beats_rounding():
-    e=bs(); o=[x for x in e.observations if x.concept!="Reserves"]+[obs("Total (liabilities side)",Decimal("299.98"))]
-    # V3a NOT_EVALUABLE (Reserves absent), V3b PASS, V3c ROUNDING? liab 299.98-assets300=-0.02 MISMATCH actually; use 300.01? liab diff... make liab 300.00 for V3c pass
+    # Fixture with BOTH outcomes present: V3a NOT_EVALUABLE (Reserves absent),
+    # V3b PASS, V3c ROUNDING (Total liab 300.00 - Total assets 299.99 = 0.01).
+    # Assets components sum to 300.00, so V3b diff = +0.01 ROUNDING too; adjust
+    # Other Assets so V3b is PASS while V3c stays ROUNDING: components=299.99.
+    e=bs(total_assets="299.99")
     o=[x for x in e.observations if x.concept!="Reserves"]
-    a=run_v3(ext(o),P); assert a.outcome is ReconOutcome.NOT_EVALUABLE
+    # Total(liab)=300.00, Total(assets)=299.99 -> V3c ROUNDING; V3b components sum 299.99 -> PASS
+    a=run_v3(ext(o),P)
+    assert a.components[0].outcome is ReconOutcome.NOT_EVALUABLE
+    assert a.components[1].outcome is ReconOutcome.PASS
+    assert a.components[2].outcome is ReconOutcome.ROUNDING
+    assert a.outcome is ReconOutcome.NOT_EVALUABLE
 def test_v3a_missing_total_concept_not_found():
     e=bs(); o=[x for x in e.observations if x.concept!="Total (liabilities side)"]
     r=run_v3a(ext(o),P); assert r.inputs[-1].status is InputStatus.CONCEPT_NOT_FOUND and r.inputs[-1].observation is None
