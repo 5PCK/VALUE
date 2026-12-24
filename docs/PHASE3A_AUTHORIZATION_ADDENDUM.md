@@ -1,11 +1,10 @@
 # Phase 3a Authorization Addendum — VALUE (NSE Value Investing Analysis System)
 
-**Status:** CORRECTED — AWAITING FINAL USER APPROVAL. This addendum is a documentation/specification
-artifact only. It does **not** authorise implementation. Phase 3a begins only on separate
-explicit user approval of this addendum. Decisions **U-A (V1 k=12)** and **U-B (order-scoped
-`Total` aliases) are APPROVED by the user** (recorded in §11); these approvals do not constitute
-implementation authorization, and Phase 3a remains UNAUTHORIZED pending separate explicit
-authorization.
+**Status:** **APPROVED by the user** as the final Phase 3a specification. This approval is
+limited to this addendum itself (including approved decisions U-A and U-B, recorded in §11); it
+does **not** authorise implementation. **Phase 3a implementation status: UNAUTHORIZED** — Phase 3a
+begins only on separate explicit user authorization (§12 remains a proposed statement, not an
+executed authorization).
 **Date:** 2026-12-24 · **Scope decision:** Option A — Strict Annual-Only MVP (user-selected).
 **Companion documents:** `docs/METRIC_DICTIONARY.md` (MD-VALUE v1.2, FROZEN — unmodified by
 this addendum), `docs/DECISION_LOG.md` (unmodified by this addendum).
@@ -523,6 +522,8 @@ proposed decisions — **superseded by the later explicit user approvals** below
 formula-cell rules — formula without cached value is missing, not `TYPE_ERROR`); audit-provenance
 clarification (§3.4 nonnumeric ≠ blank; §6 observation-level provenance persisted per row);
 idempotency/versioning clarification (§6 dataset-version identity incl. importer version);
-U-A (k=12) and U-B (order-scoped `Total` aliases) **APPROVED by the user** and recorded in §11.
-Awaiting final
-user approval and separate explicit authorisation. Phase 3a remains UNAUTHORISED.*
+U-A (k=12) and U-B (order-scoped `Total` aliases) **APPROVED by the user** and recorded in §11;
+final audit corrections (§8 M-1 test rows, minor wording fixes) applied and verified.
+**This addendum is APPROVED by the user as the final Phase 3a specification. Phase 3a
+implementation remains UNAUTHORIZED** — §12 is a proposed authorization statement only, not an
+executed authorization; implementation begins only on separate explicit user authorization.*
