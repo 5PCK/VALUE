@@ -91,7 +91,7 @@ All rules below are deterministic. Anything not covered here must stop with an e
     the March year-ends, a duplicate March year-end, or March year-ends out of chronological
     order ⇒ whole dataset version rejected with `PERIOD_STRUCTURE_MISMATCH`.
   (Consecutiveness is required because growth/CAGR/average calculations assume adjacent years;
-  dictionary §3.9/§4–§5.)
+  dictionary §3.5/§4–§5.)
   `BALANCE SHEET` and `CASH FLOW:` blocks must expose a `Report Date` row whose dates, by
   column position, equal the P&L dates column-for-column. **Mismatch ⇒ whole dataset version
   rejected** with `PERIOD_STRUCTURE_MISMATCH` (structural inconsistency is never patched by
@@ -141,7 +141,7 @@ BALANCE SHEET block (scope-restricted lookup). META values are recorded in the i
 | Source cell | Internal representation | Disclosure |
 |---|---|---|
 | Empty cell | `None` (missing) | Field absent; dependent metrics `INSUFFICIENT_DATA`/`NOT_EVALUABLE` per dictionary. **Never 0.** |
-| Numeric `0` (incl. `0.0`, `-0`) | `Decimal("0")` — a real observed zero | Shown as a real zero where the dictionary distinguishes it (e.g. Borrowings = 0 ⇒ ratio 0.0000 is real, §8.E) |
+| Numeric `0` (incl. `0.0`, `-0`) | `Decimal("0")` — a real observed zero | Shown as a real zero where the dictionary distinguishes it (e.g. Borrowings = 0 ⇒ ratio 0.0000 is real, dictionary §8) |
 | Numeric non-zero | `Decimal` parsed from the cell's stored decimal string at full precision | — |
 | Text (incl. numeric-looking text) or boolean | `TYPE_ERROR` sentinel — stored raw for audit, **never parsed, never coerced** | Treated as missing for calculation + dataset-level warning `NON_NUMERIC_VALUE` recorded against that (period, concept) |
 | Error value (stored constant cell) | `TYPE_ERROR` sentinel — stored raw for audit, **never parsed, never coerced** | As above |
@@ -300,9 +300,10 @@ worst sub-verdict, and dependent-metric consequences follow §10.4.5–7):
 **Boundary tests (mandatory in the acceptance suite, synthetic fixtures):** for each bound B
 with smallest representable positive increment `s` (derived above: `s = ₹0.01 cr` for V1–V4,
 `s = ₹5` for V5), construct diffs `0` (PASS), a positive value `≤ B` (ROUNDING — use `B` itself
-when `B` is representable, which holds for all five checks: V1 ₹0.06, V2 ₹0.015 — note ₹0.015 is
-*not* a multiple of ₹0.01, so for V2 use ₹0.01 ⇒ ROUNDING as the largest representable value
-≤ B; V3a/b ₹0.025 likewise use ₹0.02; V3c ₹0.01; V4 ₹0.02; V5 ₹50,000), the **smallest
+only when `B` is representable: V1 ₹0.06, V3c ₹0.01, V4 ₹0.02, V5 ₹50,000. For V2 (B ₹0.015) and
+V3a/b (B ₹0.025) the bound is **not** a multiple of ₹0.01 and therefore not representable from
+2dp source values, so use the largest representable value ≤ B instead: V2 ₹0.01, V3a/b ₹0.02),
+the **smallest
 representable value strictly above B** (MISMATCH), and one missing-input case (NOT_EVALUABLE).
 The smallest-above-B values are **not** uniformly `B + u`:
 
@@ -437,6 +438,15 @@ structure in §9. Fixture = real NALCO workbook / CSV values unless marked *synt
 | 15.3 T-PDA5-B1 | PDA-5B no auto-downgrade | FY2022 metrics keep own statuses; caveat visible at dataset level | `core/status` | real (U10 caveat) |
 | 15.3 T-PDA5-B2 | PDA-5B material caveat disclosed | §7 fixture: FY22 ROCE 31.80% VALID **with** caveat disclosure attached | `core/status` + trace | real-evidence fixture (§7) |
 | 15.3 T-PDA5-C1 | PDA-5C duplicate rejection | whole version rejected; restated new version accepted | `importer` + storage UNIQUE | *synthetic* |
+| §3.1 Stage 1 | Period validation — year-end form | non-31-March period-end ⇒ `UNSUPPORTED_YEAR_END`, whole dataset version rejected (nothing stored) | `importer` | *synthetic* (e.g. one 30-Sep column) |
+| §3.1 Stage 2 | Period validation — sequence structure | gapped, duplicated, or out-of-order March year-ends ⇒ `PERIOD_STRUCTURE_MISMATCH`, whole dataset version rejected | `importer` | *synthetic* (3 fixtures) |
+| §3.3/§6 prov. 1 | Provenance state 1 — blank cell | persisted row: `value` NULL, `raw_source_value` NULL, `source_formula` NULL, `raw_cell_type`=`blank`, `reason_code` NULL | `importer` + `storage` | *synthetic* |
+| §3.3/§6 prov. 2 | Provenance state 2 — formula, no cached value | `value` NULL, formula text kept in `source_formula`, `raw_cell_type`=`formula-no-cache`, `reason_code`=`FORMULA_WITHOUT_CACHED_VALUE`; never evaluated | `importer` + `storage` | *synthetic* |
+| §3.3/§6 prov. 3 | Provenance state 3 — stored nonnumeric | `value` NULL, raw content kept losslessly, `source_formula` NULL, `raw_cell_type`∈{`text`,`boolean`,`error`}, `reason_code`=`NON_NUMERIC_VALUE` (`TYPE_ERROR`) | `importer` + `storage` | *synthetic* |
+| §3.3/§6 prov. 4 | Provenance state 4 — formula, nonnumeric cache | `value` NULL, cached raw kept + formula text kept, `raw_cell_type`=`formula-nonnumeric-cache`, `reason_code`=`NON_NUMERIC_VALUE` (`TYPE_ERROR`) | `importer` + `storage` | *synthetic* |
+| §3.3/§6 prov. 5 | Provenance state 5 — valid numeric | `value` = exact Decimal TEXT (incl. real `0`), raw numeric string kept, `reason_code` NULL; formula text kept iff formula cell | `importer` + `storage` | real + *synthetic* |
+| §3.3–§3.4 | Nonnumeric ≠ missing | states 3–4 never rewritten as blank/`None` (raw + reason preserved); affected metrics `INSUFFICIENT_DATA`, reconciliations `NOT_EVALUABLE`; calculations never consume them as numeric | `importer` + `metrics`/`recon` | *synthetic* |
+| §6 idempotency | Dataset identity & immutability | identical identity (workbook hash, assertions incl. unit/evidence, dictionary version+hash, importer version) ⇒ no-op, same `dataset_version_id`; changed hash/assertion **or importer version** ⇒ new immutable version; existing observations/provenance never overwritten | `storage` | *synthetic* (re-import fixtures) |
 
 Deferred (not in Phase 3a): §15.1 #29–34, V6, all quarterly/TTM tests.
 
@@ -507,8 +517,8 @@ be "fixed" by editing the frozen file (that would break the PDA-2 hash).
 
 *End of addendum. Prepared 2026-12-24; corrected 2026-12-23 (final correction review: complete
 workbook hash, FY2017–FY2026 scope wording, §5 representable-increment boundary tests, §3.1 annual
-31-March period validation, §3.3 formula-cell inspection rules, U-A/U-B recorded as proposed
-decisions); final consistency corrections (§3.1 two-stage annual-period error classification —
+31-March period validation, §3.3 formula-cell inspection rules, U-A/U-B initially recorded as
+proposed decisions — **superseded by the later explicit user approvals** below); final consistency corrections (§3.1 two-stage annual-period error classification —
 `UNSUPPORTED_YEAR_END` vs `PERIOD_STRUCTURE_MISMATCH`; §3.3 cell-value table aligned with
 formula-cell rules — formula without cached value is missing, not `TYPE_ERROR`); audit-provenance
 clarification (§3.4 nonnumeric ≠ blank; §6 observation-level provenance persisted per row);
