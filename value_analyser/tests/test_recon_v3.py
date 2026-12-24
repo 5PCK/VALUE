@@ -1,13 +1,17 @@
 import pytest
 from datetime import date
 from decimal import Decimal
+from value_analyser.importer.snapshot import _mint_snapshot, _new_capability
 from value_analyser.importer.workbook_reader import ANNUAL, CellObservation, WorkbookExtraction
 from value_analyser.recon import run_v3, run_v3a, run_v3b, run_v3c
 from value_analyser.recon.results import InputStatus, ReconOutcome, V3Aggregate
 P=date(2024,3,31)
 def obs(c,v,raw="numeric",reason=None,block="balance sheet"):
     return CellObservation(period_end=P,period_concept=ANNUAL,concept=c,source_sheet="Data Sheet",source_row=1,source_column=2,source_coordinate="B1",source_label_raw=c,source_label_normalized=c.casefold(),block=block,value=v,raw_source_value=str(v) if v is not None else None,source_formula=None,raw_cell_type=raw,reason_code=reason)
-def ext(o,warnings=()): return WorkbookExtraction(workbook_path="x",workbook_sha256="0"*64,sheet_name="Data Sheet",periods=(P,),observations=tuple(o),warnings=warnings,blocks=())
+def _bound_ext(periods,observations,warnings=()):
+    cap=_new_capability(); snap=_mint_snapshot(workbook_sha256="0"*64,sheet_name="Data Sheet",periods=tuple(periods),period_to_column=tuple((i+2,p) for i,p in enumerate(periods)),block_boundaries=(),label_rows=(),capability=cap)
+    return WorkbookExtraction(workbook_path="x",workbook_sha256="0"*64,sheet_name="Data Sheet",periods=tuple(periods),observations=tuple(observations),warnings=warnings,blocks=(),snapshot=snap,_capability=cap)
+def ext(o,warnings=()): return _bound_ext((P,),o,warnings)
 def bs(total_liab="300.00", total_assets="300.00", net_block="100.00"):
     # liab: 50+150+80+20=300 ; assets: net_block+50+50+100
     other_assets = Decimal(total_assets)-Decimal(net_block)-Decimal("100")

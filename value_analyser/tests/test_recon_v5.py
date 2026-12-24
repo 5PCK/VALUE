@@ -1,6 +1,7 @@
 import pytest
 from datetime import date
 from decimal import Decimal
+from value_analyser.importer.snapshot import _mint_snapshot, _new_capability
 from value_analyser.importer.workbook_reader import ANNUAL, CellObservation, WorkbookExtraction
 from value_analyser.recon import run_v5
 from value_analyser.recon.results import InputStatus, ReconOutcome
@@ -14,9 +15,18 @@ def obs(concept, value, period=P, raw="numeric", reason=None):
         raw_source_value=str(value) if value is not None else None, source_formula=None,
         raw_cell_type=raw, reason_code=reason)
 
+def _bound_ext(periods, observations, warnings=()):
+    cap = _new_capability()
+    snap = _mint_snapshot(workbook_sha256="0" * 64, sheet_name="Data Sheet",
+        periods=tuple(periods),
+        period_to_column=tuple((i + 2, p) for i, p in enumerate(periods)),
+        block_boundaries=(), label_rows=(), capability=cap)
+    return WorkbookExtraction(workbook_path="x", workbook_sha256="0" * 64, sheet_name="Data Sheet",
+        periods=tuple(periods), observations=tuple(observations), warnings=warnings,
+        blocks=(), snapshot=snap, _capability=cap)
+
 def ext(observations, periods=(P,), warnings=()):
-    return WorkbookExtraction(workbook_path="x", workbook_sha256="0"*64, sheet_name="Data Sheet",
-        periods=periods, observations=tuple(observations), warnings=warnings, blocks=())
+    return _bound_ext(periods, observations, warnings)
 
 def base(shares="10000000", face="5", capital="5.00"):
     return ext([obs("No. of Equity Shares", Decimal(shares)), obs("Face value", Decimal(face)),

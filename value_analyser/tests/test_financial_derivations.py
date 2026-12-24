@@ -19,6 +19,7 @@ from value_analyser.core.financial_derivations import (
     OperatingProfitDerivation,
     derive_operating_profit,
 )
+from value_analyser.importer.snapshot import _mint_snapshot, _new_capability
 from value_analyser.importer.workbook_reader import (
     ANNUAL, CellObservation, WorkbookExtraction, extract_annual_workbook,
 )
@@ -249,10 +250,20 @@ def obs(concept, value, raw="numeric", reason=None):
         source_formula=None, raw_cell_type=raw, reason_code=reason)
 
 
-def ext(observations):
+def _bound_ext(periods, observations, warnings=()):
+    cap = _new_capability()
+    snap = _mint_snapshot(workbook_sha256="0" * 64, sheet_name="Data Sheet",
+        periods=tuple(periods),
+        period_to_column=tuple((i + 2, p) for i, p in enumerate(periods)),
+        block_boundaries=(), label_rows=(), capability=cap)
     return WorkbookExtraction(workbook_path="x", workbook_sha256="0" * 64,
-        sheet_name="Data Sheet", periods=(P,), observations=tuple(observations),
-        warnings=(), blocks=())
+        sheet_name="Data Sheet", periods=tuple(periods),
+        observations=tuple(observations), warnings=warnings, blocks=(),
+        snapshot=snap, _capability=cap)
+
+
+def ext(observations):
+    return _bound_ext((P,), observations)
 
 
 def make_v1(op_target="100.00", other="10.00", dep="5.00", intr="3.00", pbt=None, drop=(), typ=None):

@@ -39,6 +39,8 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Mapping
 
 __all__ = [
     "AMBIGUOUS_LABEL",
@@ -98,11 +100,16 @@ _HEADING_ALIASES = {
 # exact §3.2-normalized label. Only these labels resolve to a canonical
 # concept name; anything else is its own (trimmed) stored label and can
 # never satisfy an approved concept.
-CANONICAL_CONCEPTS: dict[str, str] = {}
+#
+# Gate D (PDA-13): this module is the SINGLE authoritative owner of the
+# canonical registry. The workbook reader imports it from here (no
+# second copy to drift). The public view is a read-only MappingProxyType
+# over the private internal dict; internal code reads the dict directly.
+_CANONICAL_CONCEPTS_INTERNAL: dict[str, str] = {}
 
 
 def _register(name: str) -> None:
-    CANONICAL_CONCEPTS[normalize_label(name)] = name
+    _CANONICAL_CONCEPTS_INTERNAL[normalize_label(name)] = name
 
 
 # --------------------------------------------------------------------------
@@ -140,6 +147,8 @@ for _name in (
     _register(_name)
 del _name
 
+CANONICAL_CONCEPTS: Mapping[str, str] = MappingProxyType(_CANONICAL_CONCEPTS_INTERNAL)
+
 
 def canonical_concept(normalized_label: str, raw_label: str) -> str:
     """Canonical concept for an exact normalized match (C1/§3.2).
@@ -148,8 +157,8 @@ def canonical_concept(normalized_label: str, raw_label: str) -> str:
     collapsed to single spaces and outer whitespace trimmed; they do
     not become any approved concept.
     """
-    if normalized_label in CANONICAL_CONCEPTS:
-        return CANONICAL_CONCEPTS[normalized_label]
+    if normalized_label in _CANONICAL_CONCEPTS_INTERNAL:
+        return _CANONICAL_CONCEPTS_INTERNAL[normalized_label]
     return " ".join(raw_label.split())
 
 

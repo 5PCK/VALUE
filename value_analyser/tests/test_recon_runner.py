@@ -2,6 +2,7 @@ import pytest
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from value_analyser.importer.snapshot import _mint_snapshot, _new_capability
 from value_analyser.importer.workbook_reader import ANNUAL, CellObservation, WorkbookExtraction, extract_annual_workbook
 from value_analyser.recon import run_all_reconciliations
 from value_analyser.recon.results import ReconOutcome, V3Aggregate
@@ -21,10 +22,13 @@ def all_obs(period):
         obs("No. of Equity Shares","10000000",period,"balance sheet"),obs("Face value","5",period,"balance sheet"),
         obs("Cash from Operating Activity","100",period,"cash flow:"),obs("Cash from Investing Activity","-30",period,"cash flow:"),obs("Cash from Financing Activity","-20",period,"cash flow:"),obs("Net Cash Flow","50",period,"cash flow:"),
     ]
+def _bound_ext(periods,observations,warnings=()):
+    cap=_new_capability(); snap=_mint_snapshot(workbook_sha256="0"*64,sheet_name="Data Sheet",periods=tuple(periods),period_to_column=tuple((i+2,p) for i,p in enumerate(periods)),block_boundaries=(),label_rows=(),capability=cap)
+    return WorkbookExtraction(workbook_path="x",workbook_sha256="0"*64,sheet_name="Data Sheet",periods=tuple(periods),observations=tuple(observations),warnings=warnings,blocks=(),snapshot=snap,_capability=cap)
 def ext(periods):
     o=[]
     for p in periods: o+=all_obs(p)
-    return WorkbookExtraction(workbook_path="x",workbook_sha256="0"*64,sheet_name="Data Sheet",periods=tuple(periods),observations=tuple(o),warnings=(),blocks=())
+    return _bound_ext(periods,o)
 
 def test_order_and_count():
     r=run_all_reconciliations(ext([P]))
@@ -39,7 +43,7 @@ def test_periods_ascending_regardless_of_input_order():
 
 def test_duplicate_key_raises():
     e=ext([P]); o=list(e.observations)+[all_obs(P)[0]]
-    e2=WorkbookExtraction(workbook_path="x",workbook_sha256="0"*64,sheet_name="Data Sheet",periods=(P,),observations=tuple(o),warnings=(),blocks=())
+    e2=_bound_ext((P,),o)
     with pytest.raises(ValueError): run_all_reconciliations(e2)
 
 def test_v3_aggregate_identity_is_runner_objects():
@@ -60,7 +64,7 @@ def test_v3_aggregate_identity_each_period():
 
 def test_check_independence_not_evaluable_does_not_short_circuit():
     e=ext([P]); o=[x for x in e.observations if x.concept!="Tax"]
-    e2=WorkbookExtraction(workbook_path="x",workbook_sha256="0"*64,sheet_name="Data Sheet",periods=(P,),observations=tuple(o),warnings=(),blocks=())
+    e2=_bound_ext((P,),o)
     r=run_all_reconciliations(e2)
     assert r[2].outcome is ReconOutcome.NOT_EVALUABLE  # V2
     assert r[0].outcome is ReconOutcome.PASS and r[7].outcome is ReconOutcome.PASS

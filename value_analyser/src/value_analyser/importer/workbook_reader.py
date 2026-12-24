@@ -42,6 +42,14 @@ This module performs NO metric calculation, NO reconciliation, NO
 storage, and NO basis/unit assertion (addendum §3.6/§3.7 belong to the
 later import-orchestration task). It returns in-memory observations
 with full §6 provenance fields.
+
+Gate D (PDA-13): the same operation also retains an immutable
+``ExtractionSnapshot`` (workbook hash, sheet, periods, period columns,
+block boundaries, every column-A label row) bound to the returned
+``WorkbookExtraction`` by a unique per-operation capability. The
+snapshot is evidence retained for the future builder's provenance
+validation; this module performs no Task 3 recomputation and no
+ambiguity classification.
 """
 
 from __future__ import annotations
@@ -58,6 +66,16 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from value_analyser.core.money import parse_decimal
+from value_analyser.importer.labels import CANONICAL_CONCEPTS, canonical_concept as _labels_canonical_concept
+from value_analyser.importer.snapshot import (
+    BlockBoundarySnapshot,
+    ExtractionSnapshot,
+    LabelRowSnapshot,
+    MetricInputError,
+    validate_snapshot_provenance,
+    _mint_snapshot,
+    _new_capability,
+)
 
 __all__ = [
     "AMBIGUOUS_LABEL",
@@ -74,13 +92,19 @@ __all__ = [
     "UNSUPPORTED_DATE_SYSTEM",
     "WORKSHEET_NOT_FOUND",
     "Block",
+    "BlockBoundarySnapshot",
+    "CANONICAL_CONCEPTS",
     "CellObservation",
     "DuplicateRecordDetail",
+    "ExtractionSnapshot",
+    "LabelRowSnapshot",
+    "MetricInputError",
     "ReaderWarning",
     "WorkbookExtraction",
     "WorkbookReaderError",
     "extract_annual_workbook",
     "normalize_label",
+    "validate_snapshot_provenance",
 ]
 
 ANNUAL = "annual"
@@ -214,9 +238,16 @@ class Block:
     period_by_column: dict[int, date] = field(default_factory=dict)
 
 
-@dataclass
+@dataclass(frozen=True)
 class WorkbookExtraction:
-    """In-memory result of a successful annual extraction."""
+    """In-memory result of a successful annual extraction (immutable).
+
+    Carries its bound ``ExtractionSnapshot`` (Gate D, PDA-13): the
+    snapshot and this extraction share the identical per-operation
+    capability object, verified by identity in ``__post_init__``.
+    Any binding/provenance failure raises ``MetricInputError`` with
+    code ``PROVENANCE_MISMATCH`` — never a downgrade to missing data.
+    """
 
     workbook_path: str
     workbook_sha256: str
@@ -225,6 +256,81 @@ class WorkbookExtraction:
     observations: tuple[CellObservation, ...]
     warnings: tuple[ReaderWarning, ...]
     blocks: tuple[str, ...]  # normalised headings encountered (incl. skipped)
+    snapshot: ExtractionSnapshot  # bound evidence; required, no default
+    _capability: object = field(default=None, compare=False, repr=False)
+
+    def __post_init__(self) -> None:
+        def fail(detail: str) -> MetricInputError:
+            return MetricInputError("PROVENANCE_MISMATCH", detail)
+
+        # 1. Capability present on the extraction itself.
+        if self._capability is None:
+            raise fail(
+                "extraction carries no binding capability "
+                "(snapshot pairing cannot be established)"
+            )
+        # 2. Snapshot type.
+        if not isinstance(self.snapshot, ExtractionSnapshot):
+            raise fail(
+                f"snapshot must be an ExtractionSnapshot, "
+                f"got {type(self.snapshot).__name__}"
+            )
+        snap = self.snapshot
+        # 3. Capability IDENTITY (per-extraction pairing, not presence).
+        if snap._capability is not self._capability:
+            raise fail(
+                "snapshot capability does not match extraction capability "
+                "(snapshot was not minted for this extraction)"
+            )
+        # 4. Identity fields.
+        if snap.workbook_sha256 != self.workbook_sha256:
+            raise fail(
+                f"workbook hash mismatch: snapshot {snap.workbook_sha256!r} "
+                f"!= extraction {self.workbook_sha256!r}"
+            )
+        if snap.sheet_name != self.sheet_name:
+            raise fail(
+                f"sheet mismatch: snapshot {snap.sheet_name!r} "
+                f"!= extraction {self.sheet_name!r}"
+            )
+        if snap.periods != self.periods:
+            raise fail(
+                f"periods mismatch: snapshot {snap.periods!r} "
+                f"!= extraction {self.periods!r}"
+            )
+        # 5. Observation <-> snapshot consistency (one-directional:
+        #    label rows/boundaries without observations are legitimate).
+        column_period = dict(snap.period_to_column)
+        label_by_row = {lr.row: lr for lr in snap.label_rows}
+        rows_by_block = {b.heading_normalized: set(b.rows) for b in snap.block_boundaries}
+        for obs in self.observations:
+            where = (
+                f"observation concept={obs.concept!r} "
+                f"period={obs.period_end.isoformat()} at {obs.source_coordinate}"
+            )
+            if obs.source_sheet != snap.sheet_name:
+                raise fail(
+                    f"{where}: source_sheet {obs.source_sheet!r} "
+                    f"!= snapshot sheet {snap.sheet_name!r}"
+                )
+            block_rows = rows_by_block.get(obs.block)
+            if block_rows is None or obs.source_row not in block_rows:
+                raise fail(
+                    f"{where}: block {obs.block!r} row {obs.source_row} "
+                    "not in snapshot block boundaries"
+                )
+            label_row = label_by_row.get(obs.source_row)
+            if label_row is None or label_row.raw_label != obs.source_label_raw:
+                raise fail(
+                    f"{where}: source_label_raw {obs.source_label_raw!r} does "
+                    f"not match snapshot label row {obs.source_row}"
+                )
+            if column_period.get(obs.source_column) != obs.period_end:
+                raise fail(
+                    f"{where}: source_column {obs.source_column} maps to "
+                    f"{column_period.get(obs.source_column)!r} in snapshot, "
+                    f"not {obs.period_end.isoformat()}"
+                )
 
     def by_concept(self, concept: str) -> tuple[CellObservation, ...]:
         return tuple(o for o in self.observations if o.concept == concept)
@@ -285,28 +391,19 @@ _DATA_SHEET_NAME = "Data Sheet"
 # registry is exposed under the canonical name (raw label kept in
 # provenance); unregistered labels keep their stored label with outer
 # whitespace trimmed. Matching remains exact after normalisation only.
-_CANONICAL_CONCEPTS = {
-    normalize_label(name): name
-    for name in (
-        "Sales", "Raw Material Cost", "Change in Inventory", "Power and Fuel",
-        "Other Mfr. Exp", "Employee Cost", "Selling and admin", "Other Expenses",
-        "Other Income", "Depreciation", "Interest", "Profit before tax", "Tax",
-        "Net profit", "Dividend Amount", "Operating Profit", "Expenses",
-        "Equity Share Capital", "Reserves", "Borrowings", "Other Liabilities",
-        "Other Assets", "Net Block", "Capital Work in Progress", "Investments",
-        "Receivables", "Inventory", "Cash & Bank", "No. of Equity Shares",
-        "New Bonus Shares", "Face value",
-        "Cash from Operating Activity", "Cash from Investing Activity",
-        "Cash from Financing Activity", "Net Cash Flow",
-    )
-}
+#
+# Gate D (PDA-13): labels.py is the SINGLE authoritative owner of the
+# canonical registry; the reader consumes that one registry (imported
+# above as CANONICAL_CONCEPTS) so reader/Task 3 divergence is impossible
+# by construction rather than detected after the fact.
 
 
 def canonical_concept(normalized_label: str, raw_label: str) -> str:
-    """Canonical concept name for an exact normalised-label match (C1)."""
-    if normalized_label in _CANONICAL_CONCEPTS:
-        return _CANONICAL_CONCEPTS[normalized_label]
-    return " ".join(raw_label.split())
+    """Canonical concept name for an exact normalised-label match (C1).
+
+    Delegates to the single authoritative registry in labels.py.
+    """
+    return _labels_canonical_concept(normalized_label, raw_label)
 
 
 # --------------------------------------------------------------------------
@@ -950,6 +1047,40 @@ def extract_annual_workbook(path: str | Path) -> WorkbookExtraction:
         err.duplicates = tuple(duplicates)  # type: ignore[attr-defined]
         raise err
 
+    # --- Gate D (PDA-13): retain the bound snapshot from this operation's
+    # own locals (no re-extraction). Fresh capability per operation binds
+    # exactly this snapshot to exactly this extraction. ---
+    capability = _new_capability()
+    snapshot = _mint_snapshot(
+        workbook_sha256=digest,
+        sheet_name=_DATA_SHEET_NAME,
+        periods=tuple(periods),
+        period_to_column=tuple(sorted(pl_by_column.items())),
+        block_boundaries=tuple(
+            BlockBoundarySnapshot(
+                heading_normalized=canonical,
+                heading_row=block.heading_row,
+                rows=tuple(block.rows),
+                report_date_row=block.report_date_row,
+                period_by_column=tuple(sorted(block.period_by_column.items())),
+            )
+            for canonical, block in blocks.items()
+        ),
+        label_rows=tuple(
+            LabelRowSnapshot(
+                row=row,
+                raw_label=raw_label_by_row[row],
+                normalized_label=normalized_by_row[row],
+                heading_styled=(
+                    (row, 1) in cells
+                    and cells[(row, 1)].style_index in bold_styles
+                ),
+            )
+            for row in sorted(raw_label_by_row)
+        ),
+        capability=capability,
+    )
+
     return WorkbookExtraction(
         workbook_path=str(path),
         workbook_sha256=digest,
@@ -958,6 +1089,8 @@ def extract_annual_workbook(path: str | Path) -> WorkbookExtraction:
         observations=tuple(observations),
         warnings=tuple(warnings),
         blocks=tuple(seen_headings),
+        snapshot=snapshot,
+        _capability=capability,
     )
 
 

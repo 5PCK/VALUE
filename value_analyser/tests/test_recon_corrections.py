@@ -2,6 +2,7 @@
 import pytest
 from datetime import date
 from decimal import Decimal
+from value_analyser.importer.snapshot import _mint_snapshot, _new_capability
 from value_analyser.importer.workbook_reader import ANNUAL, CellObservation, ReaderWarning, WorkbookExtraction
 from value_analyser.recon import DiagnosticIndex, ReconciliationResult, ReconOutcome, run_v1, run_v3
 from value_analyser.recon.results import AmbiguousBlockFact, InputStatus, ReconInput, SEVERITY_RANK, SourceDiagnostic, V3Aggregate, _worst
@@ -16,9 +17,19 @@ def obs(c, v, period=P, block="profit & loss", raw="numeric", reason=None):
         raw_source_value=str(v) if v is not None else None, source_formula=None,
         raw_cell_type=raw, reason_code=reason)
 
-def ext(o, warnings=(), periods=(P,)):
+def _bound_ext(periods, observations, warnings=()):
+    # Gate D test helper: mint a capability-bound snapshot+extraction pair.
+    cap = _new_capability()
+    snap = _mint_snapshot(workbook_sha256="0" * 64, sheet_name="Data Sheet",
+        periods=tuple(periods),
+        period_to_column=tuple((i + 2, p) for i, p in enumerate(periods)),
+        block_boundaries=(), label_rows=(), capability=cap)
     return WorkbookExtraction(workbook_path="x", workbook_sha256="0" * 64, sheet_name="Data Sheet",
-        periods=periods, observations=tuple(o), warnings=warnings, blocks=())
+        periods=tuple(periods), observations=tuple(observations), warnings=warnings,
+        blocks=(), snapshot=snap, _capability=cap)
+
+def ext(o, warnings=(), periods=(P,)):
+    return _bound_ext(periods, o, warnings)
 
 def result(**kw):
     base = dict(check_id="V2", period_end=P, period_concept="annual", outcome=ReconOutcome.PASS,

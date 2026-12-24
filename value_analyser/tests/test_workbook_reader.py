@@ -766,3 +766,45 @@ def test_c9_duplicate_cell_coordinate_rejected(tmp_path):
         extract_annual_workbook(write(tmp_path, rows))
     assert excinfo.value.code == "MALFORMED_WORKBOOK"
     assert "C3" in str(excinfo.value)
+
+
+# --- Gate D: reader snapshot capture (additive; binding tests in test_snapshot.py) ---
+
+
+def test_snapshot_captured_from_reader_operation(tmp_path):
+    import hashlib
+
+    path = write(tmp_path, annual_rows())
+    ext = extract_annual_workbook(path)
+    snap = ext.snapshot
+    assert snap.workbook_sha256 == hashlib.sha256(path.read_bytes()).hexdigest()
+    assert snap.workbook_sha256 == ext.workbook_sha256
+    assert snap.sheet_name == "Data Sheet" == ext.sheet_name
+    assert snap.periods == ext.periods == (date(2017, 3, 31), date(2018, 3, 31))
+    assert snap.period_to_column == ((2, date(2017, 3, 31)), (3, date(2018, 3, 31)))
+    boundaries = {b.heading_normalized: b for b in snap.block_boundaries}
+    assert set(boundaries) == {"profit & loss", "balance sheet", "cash flow:"}
+    assert boundaries["profit & loss"].heading_row == 1
+    assert boundaries["profit & loss"].report_date_row == 2
+    assert boundaries["profit & loss"].period_by_column == snap.period_to_column
+    assert boundaries["balance sheet"].period_by_column == snap.period_to_column
+    labels = {lr.row: lr for lr in snap.label_rows}
+    assert labels[3].raw_label == "Sales" and labels[3].normalized_label == "sales"
+    assert labels[1].raw_label == "PROFIT & LOSS"
+    assert labels[2].raw_label == "Report Date"
+    # every observation agrees with the retained evidence
+    for o in ext.observations:
+        assert o.source_row in boundaries[o.block].rows
+        assert labels[o.source_row].raw_label == o.source_label_raw
+
+
+def test_snapshot_retains_quarters_boundary(tmp_path):
+    quarters = _row_xml(20, [_label_cell("A20", "Quarters")]) + _row_xml(
+        21, [_label_cell("A21", "Sales")] + [_num_cell("B21", "5")]
+    )
+    ext = extract_annual_workbook(write(tmp_path, annual_rows(quarters_block=quarters)))
+    boundaries = {b.heading_normalized: b for b in ext.snapshot.block_boundaries}
+    assert "quarters" in boundaries
+    assert boundaries["quarters"].report_date_row is None
+    assert boundaries["quarters"].period_by_column == ()
+    assert all(o.block != "quarters" for o in ext.observations)
