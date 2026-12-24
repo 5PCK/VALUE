@@ -1,1043 +1,768 @@
-"""Annual Screener workbook reader for VALUE (Phase 3a, Task 2).
+"""Focused tests for the annual workbook reader (Task 2).
 
-Implements the workbook-reading/extraction layer of
-``docs/PHASE3A_AUTHORIZATION_ADDENDUM.md`` §3 against the frozen
-MD-VALUE v1.2 dictionary. Scope is deliberately narrow:
-
-- Reads ONLY the worksheet named ``Data Sheet``; presentation sheets
-  are never read. Absent ``Data Sheet`` -> ``WORKSHEET_NOT_FOUND``.
-- Values come from the XLSX ZIP/XML representation: the stored ``<v>``
-  text is parsed with Task 1's strict ``parse_decimal``. openpyxl float
-  values are never used as financial data (openpyxl is not used at all).
-- Formulas are NEVER evaluated. A formula cell contributes its stored
-  formula text plus its *cached* ``<v>`` only.
-- The five cell states of addendum §3.3/§6 are distinguished exactly:
-  1 blank, 2 formula-no-cache, 3 stored nonnumeric, 4 formula with
-  nonnumeric cache, 5 valid numeric. Missing is never converted to 0,
-  and nonnumeric content is never consumed numerically.
-- Blocks are found by heading labels in column A (matched after §3.2
-  normalisation), never by hard-coded rows/columns. The ``Quarters``
-  block is skipped entirely.
-- Annual periods come from the P&L ``Report Date`` row; BALANCE SHEET
-  and CASH FLOW Report Date rows must match column-for-column.
-  Non-31-March ends -> ``UNSUPPORTED_YEAR_END``; gaps, duplicates,
-  out-of-order or cross-block mismatches -> ``PERIOD_STRUCTURE_MISMATCH``.
-  Either failure rejects the whole dataset version (exception raised;
-  nothing is returned).
-- Label normalisation (§3.2): NFKC, whitespace runs (incl. NBSP)
-  collapsed to one ASCII space and trimmed, casefold. Punctuation is
-  significant. Matching is exact only; no fuzzy matching.
-- The BALANCE SHEET ``Total`` pair follows approved decision U-B:
-  first ``Total`` after ``Other Liabilities`` -> ``Total (liabilities
-  side)``; second after ``Other Assets`` -> ``Total (assets side)``.
-  Predecessors must be present in order, else both are ambiguous-missing.
-- Duplicate normalised labels in a block (other than the Total pair)
-  are ``DUPLICATE_LABEL``: neither occurrence is used.
-- After extraction, duplicate ``(period_end, concept, "annual")`` keys
-  (the dataset-version component is added by the later storage task)
-  reject the whole extraction with ``DUPLICATE_RECORD`` (PDA-5C, §3.5),
-  reporting key, values and source coordinates.
-
-This module performs NO metric calculation, NO reconciliation, NO
-storage, and NO basis/unit assertion (addendum §3.6/§3.7 belong to the
-later import-orchestration task). It returns in-memory observations
-with full §6 provenance fields.
+Synthetic fixtures are minimal XLSX packages built as raw ZIP/XML
+(the same representation the reader consumes), so cell states,
+formula/cache shapes and <v> text are controlled exactly. The real
+reference workbook test compares against data/extracted CSV values.
 """
 
-from __future__ import annotations
-
-import hashlib
-import posixpath
-import re
-import unicodedata
+import csv
 import zipfile
-from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
-from xml.etree import ElementTree as ET
+from xml.sax.saxutils import escape
 
-from value_analyser.core.money import parse_decimal
+import pytest
 
-__all__ = [
-    "AMBIGUOUS_LABEL",
-    "ANNUAL",
-    "BLOCK_BALANCE_SHEET",
-    "BLOCK_CASH_FLOW",
-    "BLOCK_LABELS",
-    "DUPLICATE_LABEL",
-    "HEADING_NOT_FOUND",
-    "MALFORMED_WORKBOOK",
-    "PERIOD_STRUCTURE_MISMATCH",
-    "UNSUPPORTED_YEAR_END",
-    "UNSPECIFIED_STRUCTURE",
-    "UNSUPPORTED_DATE_SYSTEM",
-    "WORKSHEET_NOT_FOUND",
-    "Block",
-    "CellObservation",
-    "DuplicateRecordDetail",
-    "ReaderWarning",
-    "WorkbookExtraction",
-    "WorkbookReaderError",
-    "extract_annual_workbook",
-    "normalize_label",
-]
+from value_analyser.importer.workbook_reader import (
+    AMBIGUOUS_LABEL,
+    DUPLICATE_LABEL,
+    NON_NUMERIC_VALUE,
+    extract_annual_workbook,
+    normalize_label,
+)
 
-ANNUAL = "annual"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+REAL_WORKBOOK = REPO_ROOT / "uploads" / "Natl. Aluminium.xlsx"
+ANNUAL_CSV = REPO_ROOT / "data" / "extracted" / "NATIONAL_ALUMINIUM_annual.csv"
 
-# Reader/dataset warning reason codes (addendum §3.3/§3.4, §6).
-AMBIGUOUS_LABEL = "AMBIGUOUS_LABEL"
-DUPLICATE_LABEL = "DUPLICATE_LABEL"
-FORMULA_WITHOUT_CACHED_VALUE = "FORMULA_WITHOUT_CACHED_VALUE"
-NON_NUMERIC_VALUE = "NON_NUMERIC_VALUE"
-
-# Structural error codes (addendum §3.1/§3.5; raised, nothing returned).
-WORKSHEET_NOT_FOUND = "WORKSHEET_NOT_FOUND"
-HEADING_NOT_FOUND = "HEADING_NOT_FOUND"
-UNSUPPORTED_YEAR_END = "UNSUPPORTED_YEAR_END"
-PERIOD_STRUCTURE_MISMATCH = "PERIOD_STRUCTURE_MISMATCH"
-UNSPECIFIED_STRUCTURE = "UNSPECIFIED_STRUCTURE"
-DUPLICATE_RECORD = "DUPLICATE_RECORD"
-MALFORMED_WORKBOOK = "MALFORMED_WORKBOOK"
-UNSUPPORTED_DATE_SYSTEM = "UNSUPPORTED_DATE_SYSTEM"
-
-# raw_cell_type values (addendum §6).
-CELL_BLANK = "blank"
-CELL_NUMERIC = "numeric"
-CELL_TEXT = "text"
-CELL_BOOLEAN = "boolean"
-CELL_ERROR = "error"
-CELL_FORMULA_NUMERIC = "formula-numeric-cache"
-CELL_FORMULA_NONNUMERIC = "formula-nonnumeric-cache"
-CELL_FORMULA_NO_CACHE = "formula-no-cache"
-
-_NS_MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
-_NS_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-_NS_PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
+EPOCH = date(1899, 12, 30)
 
 
-def qn(tag: str) -> str:
-    return f"{{{_NS_MAIN}}}{tag}"
+def serial(d: date) -> int:
+    return (d - EPOCH).days
 
 
-# --------------------------------------------------------------------------
-# Errors and result types
-# --------------------------------------------------------------------------
+def _label_cell(ref: str, text: str) -> str:
+    return f'<c r="{ref}" t="inlineStr"><is><t>{escape(text)}</t></is></c>'
 
 
-class WorkbookReaderError(Exception):
-    """Structural rejection of the whole dataset version.
-
-    Carries a stable ``code`` (addendum §3.1/§3.5) plus human-readable
-    ``detail`` including source coordinates where applicable. Raised
-    instead of returning partial data: a rejected extraction yields no
-    observations at all.
-    """
-
-    def __init__(self, code: str, detail: str = "") -> None:
-        self.code = code
-        self.detail = detail
-        super().__init__(f"{code}: {detail}" if detail else code)
+def _num_cell(ref: str, raw: str) -> str:
+    return f'<c r="{ref}"><v>{escape(raw)}</v></c>'
 
 
-@dataclass(frozen=True)
-class CellObservation:
-    """One annual observation with full §6 provenance.
-
-    ``value`` is a ``Decimal`` only for state 5 (valid numeric); it is
-    ``None`` for states 1-4. ``raw_cell_type`` + ``reason_code`` +
-    ``source_formula`` distinguish those states; a TYPE_ERROR row
-    (states 3-4, ``reason_code == NON_NUMERIC_VALUE``) is never
-    rewritten as a blank. ``is_type_error`` derives from the reason.
-    """
-
-    period_end: date
-    period_concept: str  # always ANNUAL in Phase 3a
-    concept: str  # dictionary concept (alias-resolved where applicable)
-    source_sheet: str
-    source_row: int
-    source_column: int  # 1-based column index (A=1); period alignment only
-    source_coordinate: str  # e.g. "B17"
-    source_label_raw: str  # label exactly as stored in the workbook
-    source_label_normalized: str
-    block: str  # normalised heading of the containing block
-    value: Decimal | None
-    raw_source_value: str | None  # lossless raw stored content; None iff blank/no-cache
-    source_formula: str | None  # formula cell text as stored; None iff non-formula
-    raw_cell_type: str
-    reason_code: str | None
-
-    @property
-    def is_type_error(self) -> bool:
-        return self.reason_code == NON_NUMERIC_VALUE
-
-    @property
-    def is_missing(self) -> bool:
-        """Missing (blank or formula-no-cache), distinct from TYPE_ERROR."""
-        return self.value is None and not self.is_type_error
-
-    def dataset_key(self) -> tuple[date, str, str]:
-        """PDA-5C key without the dataset-version component (storage adds it)."""
-        return (self.period_end, self.concept, self.period_concept)
+def _row_xml(row: int, cells: list[str]) -> str:
+    return f'<row r="{row}">{"".join(cells)}</row>'
 
 
-@dataclass(frozen=True)
-class ReaderWarning:
-    """A non-fatal dataset-level warning (addendum §3.4)."""
-
-    reason_code: str
-    detail: str
-    block: str | None = None
-    concept: str | None = None
-    period_end: date | None = None
-    source_coordinate: str | None = None
+def report_date_row(row: int, dates: list[date], start_col: int = 1) -> str:
+    # start_col is 0-based offset from column B (start_col=1 -> column B)
+    cells = [_label_cell(f"A{row}", "Report Date")]
+    for i, d in enumerate(dates):
+        col = chr(ord("A") + start_col + i)
+        cells.append(_num_cell(f"{col}{row}", f"{serial(d)}.0"))
+    return _row_xml(row, cells)
 
 
-@dataclass(frozen=True)
-class DuplicateRecordDetail:
-    """One PDA-5C duplicate: key plus every colliding observation."""
-
-    period_end: date
-    concept: str
-    period_concept: str
-    observations: tuple[CellObservation, ...]
-
-
-@dataclass
-class Block:
-    """A heading-delimited block of the Data Sheet."""
-
-    heading_normalized: str
-    heading_row: int
-    rows: list[int] = field(default_factory=list)  # data rows (labels in col A)
-    report_date_row: int | None = None
-    period_by_column: dict[int, date] = field(default_factory=dict)
-
-
-@dataclass
-class WorkbookExtraction:
-    """In-memory result of a successful annual extraction."""
-
-    workbook_path: str
-    workbook_sha256: str
-    sheet_name: str
-    periods: tuple[date, ...]  # validated consecutive 31-March ends, in order
-    observations: tuple[CellObservation, ...]
-    warnings: tuple[ReaderWarning, ...]
-    blocks: tuple[str, ...]  # normalised headings encountered (incl. skipped)
-
-    def by_concept(self, concept: str) -> tuple[CellObservation, ...]:
-        return tuple(o for o in self.observations if o.concept == concept)
-
-    def get(self, concept: str, period_end: date) -> CellObservation:
-        for obs in self.observations:
-            if obs.concept == concept and obs.period_end == period_end:
-                return obs
-        raise KeyError(f"no observation for concept={concept!r} period={period_end}")
-
-
-# --------------------------------------------------------------------------
-# Label normalisation (addendum §3.2)
-# --------------------------------------------------------------------------
-
-_WHITESPACE_RUN = re.compile(r"\s+")
-# Python's \s on str matches NBSP and other Unicode whitespace, which is
-# exactly the §3.2 step-2 requirement.
-
-
-def normalize_label(raw: str) -> str:
-    """NFKC -> collapse whitespace runs to one ASCII space -> trim -> casefold.
-
-    Punctuation is preserved (``&``, parentheses, colons kept), except
-    that heading lookup applies the documented aliases separately.
-    """
-    normalized = unicodedata.normalize("NFKC", raw)
-    normalized = _WHITESPACE_RUN.sub(" ", normalized)
-    return normalized.strip().casefold()
-
-
-# Heading detection uses the §3.2 alias set: "cash flow:" / "cash flow"
-# both name the CASH FLOW: heading; "profit & loss" names PROFIT & LOSS.
-_HEADING_ALIASES = {
-    "profit & loss": "profit & loss",
-    "balance sheet": "balance sheet",
-    "cash flow:": "cash flow:",
-    "cash flow": "cash flow:",
-    "quarters": "quarters",
-}
-
-BLOCK_PROFIT_LOSS = "profit & loss"
-BLOCK_BALANCE_SHEET = "balance sheet"
-BLOCK_CASH_FLOW = "cash flow:"
-BLOCK_QUARTERS = "quarters"
-BLOCK_LABELS = (BLOCK_PROFIT_LOSS, BLOCK_BALANCE_SHEET, BLOCK_CASH_FLOW)
-
-_TOTAL_NORMALIZED = "total"
-_TOTAL_LIABILITIES = "Total (liabilities side)"
-_TOTAL_ASSETS = "Total (assets side)"
-_PREDECESSOR_LIABILITIES = "other liabilities"
-_PREDECESSOR_ASSETS = "other assets"
-_REPORT_DATE_NORMALIZED = "report date"
-_DATA_SHEET_NAME = "Data Sheet"
-
-# C1: approved canonical concept names (MD-VALUE v1.2 Screener labels),
-# keyed by §3.2-normalised label. A row whose normalised label is in this
-# registry is exposed under the canonical name (raw label kept in
-# provenance); unregistered labels keep their stored label with outer
-# whitespace trimmed. Matching remains exact after normalisation only.
-_CANONICAL_CONCEPTS = {
-    normalize_label(name): name
-    for name in (
-        "Sales", "Raw Material Cost", "Change in Inventory", "Power and Fuel",
-        "Other Mfr. Exp", "Employee Cost", "Selling and admin", "Other Expenses",
-        "Other Income", "Depreciation", "Interest", "Profit before tax", "Tax",
-        "Net profit", "Dividend Amount", "Operating Profit", "Expenses",
-        "Equity Share Capital", "Reserves", "Borrowings", "Other Liabilities",
-        "Other Assets", "Net Block", "Capital Work in Progress", "Investments",
-        "Receivables", "Inventory", "Cash & Bank", "No. of Equity Shares",
-        "New Bonus Shares", "Face value",
-        "Cash from Operating Activity", "Cash from Investing Activity",
-        "Cash from Financing Activity", "Net Cash Flow",
+def make_xlsx(path: Path, sheet_rows_xml: str, sheet_name: str = "Data Sheet") -> Path:
+    sheet_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        f"<sheetData>{sheet_rows_xml}</sheetData></worksheet>"
     )
-}
-
-
-def canonical_concept(normalized_label: str, raw_label: str) -> str:
-    """Canonical concept name for an exact normalised-label match (C1)."""
-    if normalized_label in _CANONICAL_CONCEPTS:
-        return _CANONICAL_CONCEPTS[normalized_label]
-    return " ".join(raw_label.split())
-
-
-# --------------------------------------------------------------------------
-# Raw XLSX ZIP/XML layer (no openpyxl; <v> text is authoritative)
-# --------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class _RawCell:
-    """A cell exactly as stored in sheet XML."""
-
-    row: int
-    column: int
-    coordinate: str
-    cell_type_attr: str | None  # t attribute: s/str/inlineStr/b/e or None (number)
-    value_text: str | None  # <v> text (shared-string index when t="s")
-    formula_text: str | None  # <f> text, exactly as stored (None for shared <f .../>)
-    has_formula: bool = False  # <f> element present, even if it has no text
-    style_index: int | None = None  # s attribute (heading-style detection, C3)
-    inline_text: str | None = None  # <is> text (t="inlineStr")
-
-
-_CELL_REF_RE = re.compile(r"^([A-Z]+)([0-9]+)$")
-
-
-def _column_index(letters: str) -> int:
-    index = 0
-    for ch in letters:
-        index = index * 26 + (ord(ch) - ord("A") + 1)
-    return index
-
-
-def _malformed(detail: str, exc: BaseException | None = None) -> WorkbookReaderError:
-    err = WorkbookReaderError(MALFORMED_WORKBOOK, detail)
-    if exc is not None:
-        err.__cause__ = exc
-    return err
-
-
-def _read_part(zf: zipfile.ZipFile, part: str) -> bytes:
-    """Read a ZIP part, wrapping failures in WorkbookReaderError (C8)."""
-    try:
-        return zf.read(part)
-    except KeyError as exc:
-        raise _malformed(f"workbook is missing required part {part!r}", exc) from exc
-    except (zipfile.BadZipFile, RuntimeError, OSError, EOFError, zipfile.LargeZipFile) as exc:
-        raise _malformed(f"cannot read part {part!r} from workbook package: {exc}", exc) from exc
-
-
-def _xml_from_bytes(data: bytes, part: str):
-    try:
-        return ET.fromstring(data)
-    except ET.ParseError as exc:
-        raise _malformed(f"part {part!r} is not well-formed XML: {exc}", exc) from exc
-
-
-def _parse_sheet_path(zf: zipfile.ZipFile, sheet_name: str) -> str:
-    """Resolve a worksheet name to its ZIP part via workbook.xml + rels."""
-    workbook = _xml_from_bytes(_read_part(zf, "xl/workbook.xml"), "xl/workbook.xml")
-    # C7: the 1904 date system shifts every serial; reject, never reinterpret.
-    for pr in workbook.iter(qn("workbookPr")):
-        if pr.get("date1904") in ("1", "true", "True"):
-            raise WorkbookReaderError(
-                UNSUPPORTED_DATE_SYSTEM,
-                "workbook uses the 1904 date system (workbookPr date1904); "
-                "only the 1900 system is supported, dates would be misread",
-            )
-    rels = _xml_from_bytes(_read_part(zf, "xl/_rels/workbook.xml.rels"), "xl/_rels/workbook.xml.rels")
-    rel_targets = {
-        rel.get("Id"): rel.get("Target")
-        for rel in rels.findall(f"{{{_NS_PKG_REL}}}Relationship")
-    }
-    for sheet in workbook.iter(qn("sheet")):
-        if sheet.get("name") == sheet_name:
-            rid = sheet.get(f"{{{_NS_REL}}}id")
-            target = rel_targets.get(rid) if rid else None
-            if target:
-                # C5: package-relative targets resolve against xl/;
-                # normalise ../ and ./ (and a leading / as package-absolute).
-                if target.startswith("/"):
-                    part = posixpath.normpath(target.lstrip("/"))
-                else:
-                    part = posixpath.normpath(posixpath.join("xl", target))
-                return part
-    raise WorkbookReaderError(
-        WORKSHEET_NOT_FOUND,
-        f"worksheet {sheet_name!r} not found; available sheets are not read "
-        "(presentation sheets are never used)",
+    workbook_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        f'<sheets><sheet name="{escape(sheet_name)}" sheetId="1" r:id="rId1"/></sheets>'
+        "</workbook>"
     )
+    rels_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" '
+        'Target="worksheets/sheet1.xml"/></Relationships>'
+    )
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("xl/workbook.xml", workbook_xml)
+        zf.writestr("xl/_rels/workbook.xml.rels", rels_xml)
+        zf.writestr("xl/worksheets/sheet1.xml", sheet_xml)
+    return path
 
 
-def _shared_strings(zf: zipfile.ZipFile) -> list[str]:
-    try:
-        data = zf.read("xl/sharedStrings.xml")
-    except KeyError:
-        return []
-    except (zipfile.BadZipFile, RuntimeError, OSError, EOFError) as exc:
-        raise _malformed(f"cannot read sharedStrings part: {exc}", exc) from exc
-    root = _xml_from_bytes(data, "xl/sharedStrings.xml")
-    strings: list[str] = []
-    for si in root.findall(qn("si")):
-        strings.append("".join(t.text or "" for t in si.iter(qn("t"))))
-    return strings
-
-
-def _bold_style_indexes(zf: zipfile.ZipFile) -> set[int]:
-    """Style indexes whose font is bold (C3 heading detection). Empty if absent."""
-    try:
-        data = zf.read("xl/styles.xml")
-    except KeyError:
-        return set()
-    except (zipfile.BadZipFile, RuntimeError, OSError, EOFError) as exc:
-        raise _malformed(f"cannot read styles part: {exc}", exc) from exc
-    root = _xml_from_bytes(data, "xl/styles.xml")
-    fonts = root.find(qn("fonts"))
-    xfs = root.find(qn("cellXfs"))
-    if fonts is None or xfs is None:
-        return set()
-    bold = set()
-    font_list = list(fonts.findall(qn("font")))
-    for idx, xf in enumerate(xfs.findall(qn("xf"))):
-        try:
-            font_id = int(xf.get("fontId", "0"))
-        except ValueError:
-            continue
-        if 0 <= font_id < len(font_list) and font_list[font_id].find(qn("b")) is not None:
-            bold.add(idx)
-    return bold
-
-
-def _read_raw_cells(zf: zipfile.ZipFile, part: str) -> dict[tuple[int, int], _RawCell]:
-    root = _xml_from_bytes(_read_part(zf, part), part)
-    cells: dict[tuple[int, int], _RawCell] = {}
-    sheet_data = root.find(qn("sheetData"))
-    if sheet_data is None:
-        return cells
-    for row_el in sheet_data.findall(qn("row")):
-        for c_el in row_el.findall(qn("c")):
-            ref = c_el.get("r") or ""
-            match = _CELL_REF_RE.match(ref)
-            if match is None:
-                continue
-            column = _column_index(match.group(1))
-            row = int(match.group(2))
-            f_el = c_el.find(qn("f"))
-            v_el = c_el.find(qn("v"))
-            is_el = c_el.find(qn("is"))
-            inline_text = None
-            if is_el is not None:
-                inline_text = "".join(t.text or "" for t in is_el.iter(qn("t")))
-            if (row, column) in cells:
-                raise _malformed(
-                    f"duplicate cell coordinate {ref!r} in worksheet part {part!r}; "
-                    "ambiguous workbook rejected, never silently overwritten"
-                )
-            style_index = None
-            s_attr = c_el.get("s")
-            if s_attr is not None:
-                try:
-                    style_index = int(s_attr)
-                except ValueError:
-                    style_index = None
-            cells[(row, column)] = _RawCell(
-                row=row,
-                column=column,
-                coordinate=ref,
-                cell_type_attr=c_el.get("t"),
-                value_text=v_el.text if v_el is not None else None,
-                formula_text=f_el.text if f_el is not None else None,
-                has_formula=f_el is not None,
-                style_index=style_index,
-                inline_text=inline_text,
-            )
-    return cells
-
-
-def _cell_text(cell: _RawCell, shared: list[str]) -> str | None:
-    """The text content of a cell (shared-string resolved), or None if none."""
-    if cell.cell_type_attr == "s":
-        if cell.value_text is None:
-            return None
-        try:
-            return shared[int(cell.value_text)]
-        except (ValueError, IndexError) as exc:
-            raise _malformed(
-                f"cell {cell.coordinate} references invalid shared-string index "
-                f"{cell.value_text!r}; malformed workbook, never treated as blank"
-            ) from exc
-    if cell.cell_type_attr == "inlineStr":
-        return cell.inline_text
-    return cell.value_text
-
-
-# --------------------------------------------------------------------------
-# Cell-state classification (addendum §3.3)
-# --------------------------------------------------------------------------
-
-
-def _classify_cell(
-    cell: _RawCell | None, shared: list[str]
-) -> tuple[Decimal | None, str | None, str, str | None, str | None]:
-    """Return (value, raw_source_value, raw_cell_type, reason_code, formula).
-
-    Implements §3.3 exactly. Numeric validity is decided by Task 1's
-    strict ``parse_decimal`` on the stored ``<v>`` text; anything it
-    rejects (text, boolean, error, or a numeric-looking string that is
-    not in strict stored syntax) is nonnumeric. Formula cells are never
-    evaluated; only their cached ``<v>`` is considered.
-    """
-    if cell is None:
-        return None, None, CELL_BLANK, None, None
-
-    formula = cell.formula_text if cell.has_formula else None
-    text = _cell_text(cell, shared)
-    t = cell.cell_type_attr
-
-    def try_numeric(raw_text: str | None) -> Decimal | None:
-        if raw_text is None:
-            return None
-        try:
-            return parse_decimal(raw_text)
-        except (TypeError, ValueError):
-            return None
-
-    if cell.has_formula:
-        if text is None:
-            # State 2: formula with no cached value.
-            return None, None, CELL_FORMULA_NO_CACHE, FORMULA_WITHOUT_CACHED_VALUE, formula
-        numeric = try_numeric(text) if t not in ("s", "str", "inlineStr", "b", "e") else None
-        if numeric is not None:
-            # State 5 (formula-numeric-cache). raw keeps the <v> text verbatim.
-            return numeric, text, CELL_FORMULA_NUMERIC, None, formula
-        # State 4: formula with nonnumeric cached result.
-        return None, text, CELL_FORMULA_NONNUMERIC, NON_NUMERIC_VALUE, formula
-
-    # Stored constant cell.
-    if text is None:
-        return None, None, CELL_BLANK, None, None
-    if t == "b":
-        return None, text, CELL_BOOLEAN, NON_NUMERIC_VALUE, None
-    if t == "e":
-        return None, text, CELL_ERROR, NON_NUMERIC_VALUE, None
-    if t in ("s", "str", "inlineStr"):
-        return None, text, CELL_TEXT, NON_NUMERIC_VALUE, None
-    numeric = try_numeric(text)
-    if numeric is not None:
-        return numeric, text, CELL_NUMERIC, None, None
-    # Numeric-typed cell whose <v> text is not strict numeric syntax:
-    # nonnumeric content, never coerced (defensive; §3.3).
-    return None, text, CELL_TEXT, NON_NUMERIC_VALUE, None
-
-
-# --------------------------------------------------------------------------
-# Period handling (addendum §3.1)
-# --------------------------------------------------------------------------
-
-_EXCEL_EPOCH = date(1899, 12, 30)
-
-
-def _excel_serial_to_date(serial_text: str, coordinate: str) -> date:
-    """Convert an Excel serial day count to a calendar date (1900 system).
-
-    The stored ``<v>`` must be an integral serial; anything else in a
-    Report Date cell is a structural defect. (The 1904 system is not
-    used by Screener exports; workbookPr ``date1904`` handling is out
-    of Phase 3a scope and absent here — verified False for the
-    reference workbook.)
-    """
-    try:
-        value = parse_decimal(serial_text)
-    except (TypeError, ValueError) as exc:
-        raise WorkbookReaderError(
-            PERIOD_STRUCTURE_MISMATCH,
-            f"Report Date cell {coordinate} holds non-numeric content "
-            f"{serial_text!r}; cannot establish annual periods",
-        ) from exc
-    if value != value.to_integral_value():
-        raise WorkbookReaderError(
-            PERIOD_STRUCTURE_MISMATCH,
-            f"Report Date cell {coordinate} serial {serial_text!r} is not "
-            "an integral number of days",
+def annual_rows(
+    dates=(date(2017, 3, 31), date(2018, 3, 31)),
+    pl_extra: str = "",
+    bs_extra: str = "",
+    cf_extra: str = "",
+    bs_dates=None,
+    cf_dates=None,
+    pl_heading: str = "PROFIT & LOSS",
+    include_bs: bool = True,
+    include_cf: bool = True,
+    quarters_block: str = "",
+) -> str:
+    """Minimal valid annual workbook rows; extras are raw row XML."""
+    n = len(dates)
+    cols = [chr(ord("B") + i) for i in range(n)]
+    rows = []
+    rows.append(_row_xml(1, [_label_cell("A1", pl_heading)]))
+    rows.append(report_date_row(2, list(dates)))
+    rows.append(
+        _row_xml(
+            3,
+            [_label_cell("A3", "Sales")]
+            + [_num_cell(f"{c}3", str(100 + i)) for i, c in enumerate(cols)],
         )
-    return _EXCEL_EPOCH + timedelta(days=int(value))
-
-
-def _validate_annual_periods(periods: list[date]) -> None:
-    """Stages 1-2 of addendum §3.1, in order. Raises on any failure."""
-    if not periods:
-        raise WorkbookReaderError(
-            PERIOD_STRUCTURE_MISMATCH,
-            "P&L Report Date row contains no period columns",
+    )
+    if pl_extra:
+        rows.append(pl_extra)
+    if quarters_block:
+        rows.append(quarters_block)
+    if include_bs:
+        r = 10
+        rows.append(_row_xml(r, [_label_cell(f"A{r}", "BALANCE SHEET")]))
+        rows.append(report_date_row(r + 1, list(bs_dates or dates)))
+        rows.append(
+            _row_xml(
+                r + 2,
+                [_label_cell(f"A{r+2}", "Other Liabilities")]
+                + [_num_cell(f"{c}{r+2}", "10") for c in cols],
+            )
         )
-    # Stage 1 — year-end form: every end must be 31 March.
-    for period in periods:
-        if not (period.month == 3 and period.day == 31):
-            raise WorkbookReaderError(
-                UNSUPPORTED_YEAR_END,
-                f"annual period-end {period.isoformat()} is not a 31 March year-end",
+        rows.append(
+            _row_xml(
+                r + 3,
+                [_label_cell(f"A{r+3}", "Total")]
+                + [_num_cell(f"{c}{r+3}", "110") for c in cols],
             )
-    # Stage 2 — strictly consecutive, correctly ordered, no gaps/dups.
-    for previous, current in zip(periods, periods[1:]):
-        if (current - previous).days != 365 and not _is_consecutive_march(previous, current):
-            raise WorkbookReaderError(
-                PERIOD_STRUCTURE_MISMATCH,
-                f"period sequence {previous.isoformat()} -> "
-                f"{current.isoformat()} is gapped, duplicated or out of order",
-            )
-        if current <= previous:
-            raise WorkbookReaderError(
-                PERIOD_STRUCTURE_MISMATCH,
-                f"period sequence {previous.isoformat()} -> "
-                f"{current.isoformat()} is gapped, duplicated or out of order",
-            )
-
-
-def _is_consecutive_march(previous: date, current: date) -> bool:
-    return current == date(previous.year + 1, 3, 31)
-
-
-# --------------------------------------------------------------------------
-# Main extraction
-# --------------------------------------------------------------------------
-
-
-def extract_annual_workbook(path: str | Path) -> WorkbookExtraction:
-    """Extract validated annual observations from a Screener ``.xlsx``.
-
-    Returns a ``WorkbookExtraction`` with every annual-block cell (one
-    per period column per labelled concept row) as a ``CellObservation``
-    carrying full provenance, plus dataset warnings for ambiguous /
-    duplicate labels and nonnumeric / formula-no-cache cells.
-
-    Raises ``WorkbookReaderError`` (nothing returned) for structural
-    rejections: ``WORKSHEET_NOT_FOUND``, ``HEADING_NOT_FOUND``,
-    ``UNSUPPORTED_YEAR_END``, ``PERIOD_STRUCTURE_MISMATCH``,
-    ``DUPLICATE_RECORD``, or ``UNSPECIFIED_STRUCTURE`` for shapes the
-    addendum does not cover (never guessed).
-    """
-    path = Path(path)
-    try:
-        raw_bytes = path.read_bytes()
-    except OSError as exc:
-        raise WorkbookReaderError(
-            MALFORMED_WORKBOOK, f"{path}: cannot read workbook file: {exc}"
-        ) from exc
-    digest = hashlib.sha256(raw_bytes).hexdigest()
-    warnings: list[ReaderWarning] = []
-
-    try:
-        zf = zipfile.ZipFile(path)
-    except (OSError, zipfile.BadZipFile) as exc:
-        raise WorkbookReaderError(
-            MALFORMED_WORKBOOK, f"{path}: not a readable .xlsx (ZIP) package: {exc}"
-        ) from exc
-
-    with zf:
-        part = _parse_sheet_path(zf, _DATA_SHEET_NAME)
-        shared = _shared_strings(zf)
-        bold_styles = _bold_style_indexes(zf)
-        cells = _read_raw_cells(zf, part)
-
-    # --- Column-A labels (raw + normalised) for every row present. ---
-    raw_label_by_row: dict[int, str] = {}
-    for (row, col), cell in cells.items():
-        if col == 1:
-            text = _cell_text(cell, shared)
-            if text is not None:
-                raw_label_by_row[row] = text
-    normalized_by_row = {r: normalize_label(t) for r, t in raw_label_by_row.items()}
-
-    # --- Block discovery by heading labels in column A (§3.1, C3). ---
-    # Known headings start financial blocks. Any other heading-styled
-    # (bold) column-A label (e.g. META, PRICE:, DERIVED:) is an unknown
-    # section boundary: it terminates the preceding block and is never
-    # itself a financial block. 'Total' and 'Report Date' rows may also
-    # carry bold styles in Screener exports and are data rows, not headings.
-    def _is_unknown_heading(row: int) -> bool:
-        norm = normalized_by_row[row]
-        if norm in ("", _TOTAL_NORMALIZED, _REPORT_DATE_NORMALIZED):
-            return False
-        if norm in _HEADING_ALIASES:
-            return False
-        cell = cells.get((row, 1))
-        return cell is not None and cell.style_index in bold_styles
-
-    boundary_rows: list[tuple[int, str | None]] = []  # (row, canonical or None=unknown)
-    for row in sorted(normalized_by_row):
-        canonical = _HEADING_ALIASES.get(normalized_by_row[row])
-        if canonical is not None:
-            boundary_rows.append((row, canonical))
-        elif _is_unknown_heading(row):
-            boundary_rows.append((row, None))
-    known_headings = [(r, c) for r, c in boundary_rows if c is not None]
-    if not known_headings:
-        raise WorkbookReaderError(
-            HEADING_NOT_FOUND,
-            "no PROFIT & LOSS / BALANCE SHEET / CASH FLOW: heading found "
-            f"in column A of {_DATA_SHEET_NAME!r}",
         )
+        rows.append(
+            _row_xml(
+                r + 4,
+                [_label_cell(f"A{r+4}", "Other Assets")]
+                + [_num_cell(f"{c}{r+4}", "20") for c in cols],
+            )
+        )
+        rows.append(
+            _row_xml(
+                r + 5,
+                [_label_cell(f"A{r+5}", "Total")]
+                + [_num_cell(f"{c}{r+5}", "110") for c in cols],
+            )
+        )
+        if bs_extra:
+            rows.append(bs_extra)
+    if include_cf:
+        r = 30
+        rows.append(_row_xml(r, [_label_cell(f"A{r}", "CASH FLOW:")]))
+        rows.append(report_date_row(r + 1, list(cf_dates or dates)))
+        rows.append(
+            _row_xml(
+                r + 2,
+                [_label_cell(f"A{r+2}", "Cash from Operating Activity")]
+                + [_num_cell(f"{c}{r+2}", "7") for c in cols],
+            )
+        )
+        if cf_extra:
+            rows.append(cf_extra)
+    return "".join(rows)
 
-    blocks: dict[str, Block] = {}
-    seen_headings: list[str] = []
-    for idx, (heading_row, canonical) in enumerate(boundary_rows):
-        if canonical is None:
-            continue  # unknown section: terminates previous block, never a block
-        end_row = boundary_rows[idx + 1][0] if idx + 1 < len(boundary_rows) else None
-        data_rows = [
-            r
-            for r in sorted(normalized_by_row)
-            if r > heading_row and (end_row is None or r < end_row)
+
+def write(tmp_path: Path, rows: str, sheet_name: str = "Data Sheet") -> Path:
+    return make_xlsx(tmp_path / "book.xlsx", rows, sheet_name=sheet_name)
+
+
+# --- valid workbook ------------------------------------------------------------
+
+
+def test_valid_synthetic_workbook(tmp_path):
+    ext = extract_annual_workbook(write(tmp_path, annual_rows()))
+    assert ext.periods == (date(2017, 3, 31), date(2018, 3, 31))
+    assert all(o.period_concept == "annual" for o in ext.observations)
+    sales = ext.by_concept("Sales")
+    assert [o.value for o in sales] == [Decimal("100"), Decimal("101")]
+    assert sales[0].source_sheet == "Data Sheet"
+    assert sales[0].source_coordinate == "B3"
+    assert sales[0].source_label_raw == "Sales"
+    assert sales[0].block == "profit & loss"
+    # Both Total aliases resolved (U-B).
+    liab = ext.by_concept("Total (liabilities side)")
+    assets = ext.by_concept("Total (assets side)")
+    assert liab and all(o.value == Decimal("110") for o in liab)
+    assert assets and all(o.value == Decimal("110") for o in assets)
+
+
+def test_quarters_block_skipped(tmp_path):
+    quarters = "".join(
+        [
+            _row_xml(5, [_label_cell("A5", "Quarters")]),
+            report_date_row(6, [date(2026, 9, 30)]),
+            _row_xml(7, [_label_cell("A7", "Sales"), _num_cell("B7", "9999")]),
         ]
-        if canonical in blocks:
-            raise WorkbookReaderError(
-                UNSPECIFIED_STRUCTURE,
-                f"heading {canonical!r} appears twice on {_DATA_SHEET_NAME!r} "
-                f"at rows {blocks[canonical].heading_row} and {heading_row}; "
-                "the addendum does not cover repeated heading blocks",
-            )
-        blocks[canonical] = Block(
-            heading_normalized=canonical, heading_row=heading_row, rows=data_rows
-        )
-        seen_headings.append(canonical)
+    )
+    ext = extract_annual_workbook(write(tmp_path, annual_rows(quarters_block=quarters)))
+    assert [o.value for o in ext.by_concept("Sales")] == [Decimal("100"), Decimal("101")]
+    assert all(o.period_end in ext.periods for o in ext.observations)
 
-    for required in BLOCK_LABELS:
-        if required not in blocks:
-            raise WorkbookReaderError(
-                HEADING_NOT_FOUND,
-                f"required heading {required!r} not found in column A of "
-                f"{_DATA_SHEET_NAME!r} (headings present: {seen_headings})",
-            )
 
-    # The Quarters block, if present, is skipped entirely (Option A);
-    # its presence/absence never affects annual import.
+# --- structure errors -----------------------------------------------------------
 
-    # --- Report Date rows + column alignment (§3.1). ---
-    def report_date_map(block: Block) -> dict[int, date]:
-        rd_rows = [r for r in block.rows if normalized_by_row[r] == _REPORT_DATE_NORMALIZED]
-        if len(rd_rows) != 1:
-            raise WorkbookReaderError(
-                PERIOD_STRUCTURE_MISMATCH,
-                f"block {block.heading_normalized!r} must contain exactly one "
-                f"Report Date row, found {len(rd_rows)}",
-            )
-        block.report_date_row = rd_rows[0]
-        result: dict[int, date] = {}
-        for (row, col), cell in sorted(cells.items()):
-            if row == rd_rows[0] and col > 1:
-                text = _cell_text(cell, shared)
-                if text is None or text.strip() == "":
-                    continue
-                result[col] = _excel_serial_to_date(text, cell.coordinate)
-        return result
 
-    pl_block = blocks[BLOCK_PROFIT_LOSS]
-    pl_by_column = report_date_map(pl_block)
-    pl_block.period_by_column = pl_by_column
-    if not pl_by_column:
-        raise WorkbookReaderError(
-            PERIOD_STRUCTURE_MISMATCH,
-            "P&L Report Date row contains no period columns",
-        )
-    ordered_columns = sorted(pl_by_column)
-    periods = [pl_by_column[c] for c in ordered_columns]
-    _validate_annual_periods(periods)
+def test_missing_data_sheet(tmp_path):
+    path = write(tmp_path, annual_rows(), sheet_name="Profit & Loss")
+    with pytest.raises(Exception) as excinfo:
+        extract_annual_workbook(path)
+    assert getattr(excinfo.value, "code", None) == "WORKSHEET_NOT_FOUND"
 
-    for canonical in (BLOCK_BALANCE_SHEET, BLOCK_CASH_FLOW):
-        other = blocks[canonical]
-        other_by_column = report_date_map(other)
-        other.period_by_column = other_by_column
-        if other_by_column != pl_by_column:
-            raise WorkbookReaderError(
-                PERIOD_STRUCTURE_MISMATCH,
-                f"{canonical!r} Report Date row does not match the P&L "
-                "Report Date row column-for-column; columns are never shifted",
-            )
 
-    # --- Concept resolution per block (§3.2/§3.4, U-B Totals). ---
-    # concept -> (row) for usable rows; ambiguous/duplicate rows warn
-    # and yield no concept (dependents handle missing, per §3.4).
-    observations: list[CellObservation] = []
+@pytest.mark.parametrize(
+    "rows,code",
+    [
+        (annual_rows(include_bs=False), "HEADING_NOT_FOUND"),
+        (annual_rows(include_cf=False), "HEADING_NOT_FOUND"),
+        (annual_rows(pl_heading="Profit and Loss"), "HEADING_NOT_FOUND"),
+    ],
+)
+def test_missing_or_renamed_heading(tmp_path, rows, code):
+    with pytest.raises(Exception) as excinfo:
+        extract_annual_workbook(write(tmp_path, rows))
+    assert getattr(excinfo.value, "code", None) == code
 
-    for canonical in BLOCK_LABELS:
-        block = blocks[canonical]
-        rows_by_normalized: dict[str, list[int]] = {}
-        for r in block.rows:
-            if r == block.report_date_row:
-                continue
-            if normalized_by_row[r] == "":
-                continue
-            rows_by_normalized.setdefault(normalized_by_row[r], []).append(r)
 
-        concept_row: dict[str, int] = {}
+def test_cf_heading_alias_without_colon(tmp_path):
+    rows = annual_rows().replace("CASH FLOW:", "Cash Flow")
+    ext = extract_annual_workbook(write(tmp_path, rows))
+    assert ext.by_concept("Cash from Operating Activity")
 
-        if canonical == BLOCK_BALANCE_SHEET:
-            # U-B order-scoped Total aliases first.
-            total_rows = rows_by_normalized.get(_TOTAL_NORMALIZED, [])
-            resolved = _resolve_totals(block, total_rows, normalized_by_row, warnings)
-            for concept, row in resolved.items():
-                concept_row[concept] = row
-                label_norm = _TOTAL_LIABILITIES.casefold() if concept == _TOTAL_LIABILITIES else _TOTAL_ASSETS.casefold()
-                rows_by_normalized[label_norm] = [row]
 
-        for label_norm, rows in rows_by_normalized.items():
-            if label_norm in (_TOTAL_NORMALIZED,):
-                continue  # handled above (BS) or ambiguous elsewhere (below)
-            if label_norm.startswith("total ("):
-                continue  # already resolved via U-B in BS block
-            if len(rows) > 1:
-                warnings.append(
-                    ReaderWarning(
-                        reason_code=DUPLICATE_LABEL,
-                        detail=(
-                            f"label {label_norm!r} appears {len(rows)} times in "
-                            f"block {canonical!r} (rows {rows}); neither occurrence "
-                            "is used"
-                        ),
-                        block=canonical,
-                        concept=label_norm,
-                    )
-                )
-                continue
-            concept = canonical_concept(label_norm, raw_label_by_row[rows[0]])
-            concept_row.setdefault(concept, rows[0])
+def test_period_alignment_mismatch_rejected(tmp_path):
+    rows = annual_rows(bs_dates=[date(2017, 3, 31), date(2019, 3, 31)])
+    with pytest.raises(Exception) as excinfo:
+        extract_annual_workbook(write(tmp_path, rows))
+    assert excinfo.value.code == "PERIOD_STRUCTURE_MISMATCH"
 
-        # Canonical concept naming: for non-Total labels the concept is
-        # the raw stored label. (Dictionary concept names in MD-VALUE
-        # v1.2 are exactly these Screener labels, e.g. "Sales",
-        # "Net profit", "Cash from Operating Activity".)
-        for concept, row in concept_row.items():
-            raw_label = raw_label_by_row[row]
-            label_norm = normalized_by_row[row]
-            for col in ordered_columns:
-                period = pl_by_column[col]
-                cell = cells.get((row, col))
-                value, raw_source, cell_type, reason, formula = _classify_cell(cell, shared)
-                coordinate = cell.coordinate if cell else f"{_col_letter(col)}{row}"
-                obs = CellObservation(
-                    period_end=period,
-                    period_concept=ANNUAL,
-                    concept=concept,
-                    source_sheet=_DATA_SHEET_NAME,
-                    source_row=row,
-                    source_column=col,
-                    source_coordinate=coordinate,
-                    source_label_raw=raw_label,
-                    source_label_normalized=label_norm,
-                    block=canonical,
-                    value=value,
-                    raw_source_value=raw_source,
-                    source_formula=formula,
-                    raw_cell_type=cell_type,
-                    reason_code=reason,
-                )
-                observations.append(obs)
-                if reason == NON_NUMERIC_VALUE:
-                    warnings.append(
-                        ReaderWarning(
-                            reason_code=NON_NUMERIC_VALUE,
-                            detail=(
-                                f"non-numeric value {raw_source!r} at {coordinate} "
-                                f"for concept {concept!r} period {period.isoformat()} "
-                                "stored as TYPE_ERROR, never consumed numerically"
-                            ),
-                            block=canonical,
-                            concept=concept,
-                            period_end=period,
-                            source_coordinate=coordinate,
-                        )
-                    )
-                elif reason == FORMULA_WITHOUT_CACHED_VALUE:
-                    warnings.append(
-                        ReaderWarning(
-                            reason_code=FORMULA_WITHOUT_CACHED_VALUE,
-                            detail=(
-                                f"formula at {coordinate} has no cached value for "
-                                f"concept {concept!r} period {period.isoformat()}; "
-                                "treated as missing, formula never evaluated"
-                            ),
-                            block=canonical,
-                            concept=concept,
-                            period_end=period,
-                            source_coordinate=coordinate,
-                        )
-                    )
 
-    # A bare "Total" label in P&L/CF blocks has no alias rule: ambiguous.
-    for canonical in (BLOCK_PROFIT_LOSS, BLOCK_CASH_FLOW):
-        block = blocks[canonical]
-        for r in block.rows:
-            if normalized_by_row[r] == _TOTAL_NORMALIZED:
-                warnings.append(
-                    ReaderWarning(
-                        reason_code=AMBIGUOUS_LABEL,
-                        detail=(
-                            f"bare 'Total' label at row {r} in block {canonical!r} "
-                            "has no order-scoped alias outside BALANCE SHEET; "
-                            "treated as ambiguous-missing, never guessed"
-                        ),
-                        block=canonical,
-                        concept=_TOTAL_NORMALIZED,
-                    )
-                )
+@pytest.mark.parametrize(
+    "dates,code",
+    [
+        ((date(2017, 3, 31), date(2017, 9, 30)), "UNSUPPORTED_YEAR_END"),
+        ((date(2017, 3, 31), date(2019, 3, 31)), "PERIOD_STRUCTURE_MISMATCH"),  # gap
+        ((date(2017, 3, 31), date(2017, 3, 31)), "PERIOD_STRUCTURE_MISMATCH"),  # dup
+        ((date(2018, 3, 31), date(2017, 3, 31)), "PERIOD_STRUCTURE_MISMATCH"),  # order
+        ((date(2020, 6, 30), date(2021, 3, 31)), "UNSUPPORTED_YEAR_END"),
+    ],
+)
+def test_period_validation(tmp_path, dates, code):
+    with pytest.raises(Exception) as excinfo:
+        extract_annual_workbook(write(tmp_path, annual_rows(dates=dates)))
+    assert excinfo.value.code == code
 
-    # --- PDA-5C duplicate-key rejection (§3.5). ---
-    by_key: dict[tuple[date, str, str], list[CellObservation]] = {}
-    for obs in observations:
-        by_key.setdefault(obs.dataset_key(), []).append(obs)
-    duplicates = [
-        DuplicateRecordDetail(
-            period_end=key[0],
-            concept=key[1],
-            period_concept=key[2],
-            observations=tuple(group),
-        )
-        for key, group in sorted(by_key.items())
-        if len(group) > 1
+
+# --- label normalisation ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("Sales", "sales"),
+        ("  Sales  ", "sales"),
+        ("Cash   from\t Operating\n Activity", "cash from operating activity"),
+        ("Profit before tax", "profit before tax"),  # NBSP collapsed
+        ("PROFIT & LOSS", "profit & loss"),  # punctuation preserved
+        ("Total (liabilities side)", "total (liabilities side)"),
+        ("CASH FLOW:", "cash flow:"),
+        ("Ｓａｌｅｓ", "sales"),  # NFKC fullwidth -> ascii
+    ],
+)
+def test_normalize_label(raw, expected):
+    assert normalize_label(raw) == expected
+
+
+def test_punctuation_is_significant():
+    assert normalize_label("Total (liabilities side)") != normalize_label("Total")
+    assert normalize_label("Cash from Operating Activity") != normalize_label(
+        "Cash from Operating Activity."
+    )
+
+
+def test_duplicate_normalized_labels_neither_used(tmp_path):
+    dup = _row_xml(4, [_label_cell("A4", "  SALES "), _num_cell("B4", "42"), _num_cell("C4", "43")])
+    ext = extract_annual_workbook(write(tmp_path, annual_rows(pl_extra=dup)))
+    assert ext.by_concept("Sales") == ()
+    assert any(
+        w.reason_code == DUPLICATE_LABEL and w.block == "profit & loss"
+        for w in ext.warnings
+    )
+
+
+def test_ambiguous_bare_total_in_pl(tmp_path):
+    bare = _row_xml(4, [_label_cell("A4", "Total"), _num_cell("B4", "1"), _num_cell("C4", "2")])
+    ext = extract_annual_workbook(write(tmp_path, annual_rows(pl_extra=bare)))
+    assert ext.by_concept("Total") == ()
+    assert any(w.reason_code == AMBIGUOUS_LABEL for w in ext.warnings)
+
+
+def test_incorrect_total_predecessor_order(tmp_path):
+    # Remove Other Liabilities row: U-B order cannot be established.
+    rows = annual_rows().replace("Other Liabilities", "Something Else")
+    ext = extract_annual_workbook(write(tmp_path, rows))
+    assert ext.by_concept("Total (liabilities side)") == ()
+    assert ext.by_concept("Total (assets side)") == ()
+    assert any(w.reason_code == AMBIGUOUS_LABEL for w in ext.warnings)
+
+
+def test_swapped_total_predecessors(tmp_path):
+    rows = annual_rows().replace("Other Liabilities", "TEMP").replace(
+        "Other Assets", "Other Liabilities"
+    ).replace("TEMP", "Other Assets")
+    ext = extract_annual_workbook(write(tmp_path, rows))
+    assert ext.by_concept("Total (liabilities side)") == ()
+    assert any(w.reason_code == AMBIGUOUS_LABEL for w in ext.warnings)
+
+
+# --- five cell states -------------------------------------------------------------
+
+
+def _cell_states_rows() -> str:
+    rows = [
+        _row_xml(1, [_label_cell("A1", "PROFIT & LOSS")]),
+        report_date_row(2, [date(2017, 3, 31), date(2018, 3, 31)]),
+        # Row 3 Sales: col B valid numeric with trailing-zero text,
+        # col C absent (blank).
+        _row_xml(3, [_label_cell("A3", "Sales"), '<c r="B3"><v>146.60</v></c>']),
+        # Row 4: formula with numeric cache (cached 42; formula would be 200).
+        _row_xml(
+            4,
+            [_label_cell("A4", "FormulaNumeric"), '<c r="B4"><f>B3*2</f><v>42</v></c>', '<c r="C4"><v>7</v></c>'],
+        ),
+        # Row 5: formula with NO cache in col B; numeric in col C.
+        _row_xml(
+            5,
+            [_label_cell("A5", "FormulaNoCache"), '<c r="B5"><f>SUM(B3:B4)</f></c>', '<c r="C5"><v>7</v></c>'],
+        ),
+        # Row 6: stored text in col B; stored numeric-looking text in col C.
+        _row_xml(
+            6,
+            [
+                _label_cell("A6", "StoredText"),
+                '<c r="B6" t="inlineStr"><is><t>N/A</t></is></c>',
+                '<c r="C6" t="str"><v>123</v></c>',
+            ],
+        ),
+        # Row 7: formula with nonnumeric (text) cache.
+        _row_xml(
+            7,
+            [
+                _label_cell("A7", "FormulaTextCache"),
+                '<c r="B7" t="str"><f>TEXT(B3,"0")</f><v>oops</v></c>',
+                '<c r="C7"><v>9</v></c>',
+            ],
+        ),
+        # Row 8: boolean stored.
+        _row_xml(
+            8,
+            [_label_cell("A8", "BoolRow"), '<c r="B8" t="b"><v>1</v></c>', '<c r="C8"><v>9</v></c>'],
+        ),
+        # Row 9: error stored.
+        _row_xml(
+            9,
+            [_label_cell("A9", "ErrorRow"), '<c r="B9" t="e"><v>#DIV/0!</v></c>', '<c r="C9"><v>9</v></c>'],
+        ),
+        _row_xml(10, [_label_cell("A10", "BALANCE SHEET")]),
+        report_date_row(11, [date(2017, 3, 31), date(2018, 3, 31)]),
+        _row_xml(30, [_label_cell("A30", "CASH FLOW:")]),
+        report_date_row(31, [date(2017, 3, 31), date(2018, 3, 31)]),
     ]
-    if duplicates:
-        rendered = "; ".join(
-            f"key (period={d.period_end.isoformat()}, concept={d.concept!r}, "
-            f"period_concept={d.period_concept!r}) from "
-            + ", ".join(
-                f"{o.source_coordinate}={o.value!r}" for o in d.observations
-            )
-            for d in duplicates
-        )
-        err = WorkbookReaderError(
-            DUPLICATE_RECORD,
-            f"duplicate (period_end, concept, period_concept) keys reject the "
-            f"whole dataset version (PDA-5C); never merged/averaged/picked: {rendered}",
-        )
-        err.duplicates = tuple(duplicates)  # type: ignore[attr-defined]
-        raise err
+    return "".join(rows)
 
-    return WorkbookExtraction(
-        workbook_path=str(path),
-        workbook_sha256=digest,
-        sheet_name=_DATA_SHEET_NAME,
-        periods=tuple(periods),
-        observations=tuple(observations),
-        warnings=tuple(warnings),
-        blocks=tuple(seen_headings),
+
+@pytest.fixture(scope="module")
+def states_ext(tmp_path_factory):
+    d = tmp_path_factory.mktemp("states")
+    return extract_annual_workbook(make_xlsx(d / "states.xlsx", _cell_states_rows()))
+
+
+def test_state5_valid_numeric_preserves_raw_v_text(states_ext):
+    obs = states_ext.get("Sales", date(2017, 3, 31))
+    assert obs.value == Decimal("146.60")
+    assert obs.value.as_tuple().exponent == -2
+    assert obs.raw_source_value == "146.60"  # raw <v> text, trailing zero kept
+    assert obs.raw_cell_type == "numeric"
+    assert obs.source_formula is None
+    assert obs.reason_code is None
+
+
+def test_state1_blank_is_missing_not_zero(states_ext):
+    obs = states_ext.get("Sales", date(2018, 3, 31))
+    assert obs.value is None and not obs.is_type_error and obs.is_missing
+    assert obs.raw_source_value is None
+    assert obs.raw_cell_type == "blank"
+    assert obs.reason_code is None
+
+
+def test_state5_formula_numeric_cache_not_evaluated(states_ext):
+    obs = states_ext.get("FormulaNumeric", date(2017, 3, 31))
+    assert obs.value == Decimal("42")  # cached <v>, NOT B3*2 evaluated
+    assert obs.raw_source_value == "42"
+    assert obs.source_formula == "B3*2"
+    assert obs.raw_cell_type == "formula-numeric-cache"
+    assert obs.reason_code is None
+
+
+def test_state2_formula_no_cache(states_ext):
+    obs = states_ext.get("FormulaNoCache", date(2017, 3, 31))
+    assert obs.value is None and obs.is_missing and not obs.is_type_error
+    assert obs.raw_source_value is None
+    assert obs.source_formula == "SUM(B3:B4)"
+    assert obs.raw_cell_type == "formula-no-cache"
+    assert obs.reason_code == "FORMULA_WITHOUT_CACHED_VALUE"
+    assert any(
+        w.reason_code == "FORMULA_WITHOUT_CACHED_VALUE" and w.concept == "FormulaNoCache"
+        for w in states_ext.warnings
     )
 
 
-def _resolve_totals(
-    block: Block,
-    total_rows: list[int],
-    normalized_by_row: dict[int, str],
-    warnings: list[ReaderWarning],
-) -> dict[str, int]:
-    """U-B: first Total after Other Liabilities / second after Other Assets.
+def test_state3_stored_nonnumeric_distinct_from_missing(states_ext):
+    obs = states_ext.get("StoredText", date(2017, 3, 31))
+    assert obs.value is None and obs.is_type_error
+    assert obs.raw_source_value == "N/A"
+    assert obs.raw_cell_type == "text"
+    assert obs.reason_code == NON_NUMERIC_VALUE
+    assert obs.source_formula is None
+    # Numeric-looking stored text is still nonnumeric.
+    obs2 = states_ext.get("StoredText", date(2018, 3, 31))
+    assert obs2.is_type_error and obs2.raw_source_value == "123"
+    # Boolean and error constants likewise.
+    assert states_ext.get("BoolRow", date(2017, 3, 31)).raw_cell_type == "boolean"
+    assert states_ext.get("BoolRow", date(2017, 3, 31)).is_type_error
+    assert states_ext.get("ErrorRow", date(2017, 3, 31)).raw_cell_type == "error"
+    assert any(w.reason_code == NON_NUMERIC_VALUE for w in states_ext.warnings)
 
-    Both predecessor labels must be present, the first Total must follow
-    Other Liabilities and the second Total must follow Other Assets, in
-    that order. Otherwise both totals are ambiguous-missing.
-    """
-    resolved: dict[str, int] = {}
-    if not total_rows:
-        return resolved
 
-    def rows_with(label: str) -> list[int]:
-        return [r for r in block.rows if normalized_by_row[r] == label]
+def test_state4_formula_nonnumeric_cache(states_ext):
+    obs = states_ext.get("FormulaTextCache", date(2017, 3, 31))
+    assert obs.value is None and obs.is_type_error
+    assert obs.raw_source_value == "oops"
+    assert obs.source_formula == 'TEXT(B3,"0")'
+    assert obs.raw_cell_type == "formula-nonnumeric-cache"
+    assert obs.reason_code == NON_NUMERIC_VALUE
 
-    liab_rows = rows_with(_PREDECESSOR_LIABILITIES)
-    assets_rows = rows_with(_PREDECESSOR_ASSETS)
-    other_liab = liab_rows[0] if len(liab_rows) == 1 else None
-    other_assets = assets_rows[0] if len(assets_rows) == 1 else None
-    ok = (
-        len(total_rows) >= 2
-        and len(liab_rows) == 1
-        and len(assets_rows) == 1
-        and other_liab is not None
-        and other_assets is not None
-        and total_rows[0] > other_liab
-        and total_rows[1] > other_assets
-        and other_liab < total_rows[0] < other_assets < total_rows[1]
+
+def test_real_zero_is_valid_numeric(tmp_path):
+    zero_row = _row_xml(4, [_label_cell("A4", "ZeroRow"), '<c r="B4"><v>0.0</v></c>', '<c r="C4"><v>-0</v></c>'])
+    ext = extract_annual_workbook(write(tmp_path, annual_rows(pl_extra=zero_row)))
+    b = ext.get("ZeroRow", date(2017, 3, 31))
+    c = ext.get("ZeroRow", date(2018, 3, 31))
+    assert b.value == Decimal("0") and b.raw_source_value == "0.0"
+    assert c.value == Decimal("0") and str(c.value) == "0"  # -0 normalized
+
+
+# --- PDA-5C duplicate key ----------------------------------------------------------
+
+
+def test_duplicate_record_key_rejected(tmp_path):
+    # Same concept "Sales" in two blocks -> same (period, concept, annual) key.
+    bs_sales = _row_xml(20, [_label_cell("A20", "Sales"), _num_cell("B20", "555"), _num_cell("C20", "556")])
+    with pytest.raises(Exception) as excinfo:
+        extract_annual_workbook(write(tmp_path, annual_rows(bs_extra=bs_sales)))
+    assert excinfo.value.code == "DUPLICATE_RECORD"
+    dups = excinfo.value.duplicates
+    assert dups and dups[0].concept == "Sales"
+    assert "B20" in str(excinfo.value) or "B3" in str(excinfo.value)
+
+
+# --- real reference workbook ---------------------------------------------------------
+
+
+@pytest.mark.skipif(not REAL_WORKBOOK.exists(), reason="reference workbook not present")
+def test_real_workbook_matches_extracted_csv():
+    ext = extract_annual_workbook(REAL_WORKBOOK)
+    assert ext.workbook_sha256 == (
+        "2691ce5ccc4c7d0885a388c78c6d9e623dda8cf96760512933c7b748ea538922"
     )
-    if not ok:
-        warnings.append(
-            ReaderWarning(
-                reason_code=AMBIGUOUS_LABEL,
-                detail=(
-                    "BALANCE SHEET 'Total' rows cannot be resolved by the "
-                    "documented order (first Total after 'Other Liabilities', "
-                    "second Total after 'Other Assets'); both treated as "
-                    f"ambiguous-missing (total rows={total_rows}, "
-                    f"other liabilities row={other_liab}, "
-                    f"other assets row={other_assets})"
-                ),
-                block=BLOCK_BALANCE_SHEET,
-                concept=_TOTAL_NORMALIZED,
-            )
-        )
-        return resolved
-    resolved[_TOTAL_LIABILITIES] = total_rows[0]
-    resolved[_TOTAL_ASSETS] = total_rows[1]
-    if len(total_rows) > 2:
-        warnings.append(
-            ReaderWarning(
-                reason_code=DUPLICATE_LABEL,
-                detail=(
-                    f"BALANCE SHEET has {len(total_rows)} 'Total' rows; rows "
-                    f"{total_rows[2:]} are unused (neither occurrence is used "
-                    "beyond the documented pair is not permitted — extras ignored "
-                    "with this warning)"
-                ),
-                block=BLOCK_BALANCE_SHEET,
-                concept=_TOTAL_NORMALIZED,
-            )
-        )
-        # Extras beyond the documented pair: be conservative and undo
-        # resolution rather than partially guessing.
-        warnings.append(
-            ReaderWarning(
-                reason_code=AMBIGUOUS_LABEL,
-                detail=(
-                    "more than two 'Total' rows in BALANCE SHEET; both totals "
-                    "treated as ambiguous-missing rather than guessed"
-                ),
-                block=BLOCK_BALANCE_SHEET,
-                concept=_TOTAL_NORMALIZED,
-            )
-        )
-        return {}
-    return resolved
+    assert ext.periods == tuple(date(y, 3, 31) for y in range(2017, 2027))
+    assert set(ext.periods) <= {o.period_end for o in ext.observations}
+    # Quarters skipped: no observation carries quarterly period-ends.
+    assert all(o.period_end.month == 3 and o.period_end.day == 31 for o in ext.observations)
+
+    with ANNUAL_CSV.open(newline="") as fh:
+        csv_rows = {r[0]: r[1:] for r in csv.reader(fh) if r}
+    # Every CSV concept row inside the three annual blocks must match
+    # exactly. (The CSV also carries post-CF rows such as Price and
+    # Adjusted Equity Shares, which the Phase 3a reader does not treat
+    # as annual-block concepts beyond what lies in P&L/BS/CF blocks;
+    # concepts extracted there are still compared when present.)
+    checked = 0
+    for concept, values in csv_rows.items():
+        if concept == "Report Date":
+            continue
+        if concept in ("Price", "Adjusted Equity Shares in Cr"):
+            continue  # post-CASH FLOW: metadata, excluded by C3
+
+        obs_by_period = {o.period_end: o for o in ext.by_concept(concept)}
+        assert obs_by_period, f"concept {concept!r} missing from extraction"
+        for period, raw in zip(ext.periods, values):
+            obs = obs_by_period[period]
+            assert obs.value == Decimal(raw), (concept, period, obs.value, raw)
+            checked += 1
+    assert checked > 200
+    # Spot checks pinned by the frozen dictionary.
+    assert ext.get("Sales", date(2022, 3, 31)).value == Decimal("14214.58")
+    assert ext.get("Other Income", date(2022, 3, 31)).value == Decimal("264.09")
+    assert ext.get("Cash from Operating Activity", date(2026, 3, 31)).value == Decimal("6437.97")
+    # Scope-restricted BS Face value (not the META block one).
+    fv = ext.by_concept("Face value")
+    assert fv and all(o.value == Decimal("5") for o in fv)
+    assert all(o.block == "balance sheet" for o in fv)
+    # Post-CF metadata (PRICE:/DERIVED: sections) excluded by C3.
+    concepts = {o.concept for o in ext.observations}
+    assert "Price" not in concepts and "PRICE:" not in concepts
+    assert "Adjusted Equity Shares in Cr" not in concepts and "DERIVED:" not in concepts
+    # Both Totals alias-resolved.
+    assert ext.get("Total (liabilities side)", date(2017, 3, 31)).value == Decimal("14501.65")
+    assert ext.get("Total (assets side)", date(2017, 3, 31)).value == Decimal("14501.65")
 
 
-def _col_letter(index: int) -> str:
-    letters = ""
-    while index > 0:
-        index, rem = divmod(index - 1, 26)
-        letters = chr(ord("A") + rem) + letters
-    return letters
+# --- Task 2 corrections C1-C9 --------------------------------------------------
+# Synthetic workbooks in this section need package shapes the base
+# helper cannot express (custom rel targets, styles, workbookPr,
+# malformed parts); build them with a local raw-ZIP helper.
+
+def _custom_xlsx(tmp_path, rows_xml, *, rel_target="worksheets/sheet1.xml",
+                 workbook_extra="", shared_strings_xml=None, styles_xml=None,
+                 sheet_xml_override=None, omit_sheet=False, name="book.xlsx"):
+    sheet_xml = sheet_xml_override or (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        f"<sheetData>{rows_xml}</sheetData></worksheet>"
+    )
+    workbook_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        f"{workbook_extra}"
+        '<sheets><sheet name="Data Sheet" sheetId="1" r:id="rId1"/></sheets></workbook>'
+    )
+    rels_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        f'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="{escape(rel_target)}"/></Relationships>'
+    )
+    path = tmp_path / name
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("xl/workbook.xml", workbook_xml)
+        zf.writestr("xl/_rels/workbook.xml.rels", rels_xml)
+        if not omit_sheet:
+            zf.writestr("xl/worksheets/sheet1.xml", sheet_xml)
+        if shared_strings_xml is not None:
+            zf.writestr("xl/sharedStrings.xml", shared_strings_xml)
+        if styles_xml is not None:
+            zf.writestr("xl/styles.xml", styles_xml)
+    return path
+
+
+BOLD_STYLES = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+    "<fonts>"
+    "<font><sz val=\"11\"/><name val=\"Calibri\"/></font>"
+    "<font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font>"
+    "</fonts>"
+    "<cellXfs>"
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+    '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+    "</cellXfs></styleSheet>"
+)
+
+
+def _bold_label(ref, text):
+    return f'<c r="{ref}" s="1" t="inlineStr"><is><t>{escape(text)}</t></is></c>'
+
+
+# C1 — canonical concepts
+def test_c1_whitespace_and_case_map_to_canonical(tmp_path):
+    rows = annual_rows().replace(">Sales<", ">  SALES  <")
+    ext = extract_annual_workbook(write(tmp_path, rows))
+    sales = ext.by_concept("Sales")
+    assert [o.value for o in sales] == [Decimal("100"), Decimal("101")]
+    assert sales[0].source_label_raw == "  SALES  "  # raw preserved
+    assert sales[0].source_label_normalized == "sales"
+
+
+def test_c1_internal_whitespace_collapses_to_canonical(tmp_path):
+    rows = annual_rows().replace(
+        "Cash from Operating Activity", "Cash   from\t Operating   Activity"
+    )
+    ext = extract_annual_workbook(write(tmp_path, rows))
+    obs = ext.by_concept("Cash from Operating Activity")
+    assert obs and all(o.value == Decimal("7") for o in obs)
+    assert obs[0].source_label_raw == "Cash   from\t Operating   Activity"
+
+
+def test_c1_punctuation_variant_does_not_match_canonical(tmp_path):
+    rows = annual_rows().replace(">Sales<", ">Sales.<")
+    ext = extract_annual_workbook(write(tmp_path, rows))
+    assert ext.by_concept("Sales") == ()
+    dotted = ext.by_concept("Sales.")
+    assert dotted and dotted[0].value == Decimal("100")
+
+
+# C2 — shared formulas (presence of <f>, not its text)
+def _shared_formula_rows() -> str:
+    rows = [
+        _row_xml(1, [_label_cell("A1", "PROFIT & LOSS")]),
+        report_date_row(2, [date(2017, 3, 31), date(2018, 3, 31)]),
+        _row_xml(3, [_label_cell("A3", "Sales"),
+                     '<c r="B3"><f t="shared" ref="B3:C3" si="0">B2*2</f><v>42</v></c>',
+                     '<c r="C3"><f t="shared" si="0"/><v>43</v></c>']),
+        _row_xml(4, [_label_cell("A4", "NoCache"),
+                     '<c r="B4"><f t="shared" si="0"/></c>', '<c r="C4"><v>7</v></c>']),
+        _row_xml(5, [_label_cell("A5", "TextCache"),
+                     '<c r="B5" t="str"><f t="shared" si="0"/><v>oops</v></c>', '<c r="C5"><v>7</v></c>']),
+        _row_xml(6, [_label_cell("A6", "Ordinary"),
+                     '<c r="B6"><f>B2+1</f><v>9</v></c>', '<c r="C6"><v>7</v></c>']),
+        _row_xml(10, [_label_cell("A10", "BALANCE SHEET")]),
+        report_date_row(11, [date(2017, 3, 31), date(2018, 3, 31)]),
+        _row_xml(30, [_label_cell("A30", "CASH FLOW:")]),
+        report_date_row(31, [date(2017, 3, 31), date(2018, 3, 31)]),
+    ]
+    return "".join(rows)
+
+
+def test_c2_shared_formula_presence_and_provenance(tmp_path):
+    ext = extract_annual_workbook(make_xlsx(tmp_path / "s.xlsx", _shared_formula_rows()))
+    b = ext.get("Sales", date(2017, 3, 31))  # master shared formula, numeric cache
+    assert b.value == Decimal("42") and b.raw_cell_type == "formula-numeric-cache"
+    assert b.source_formula == "B2*2" and b.reason_code is None
+    c = ext.get("Sales", date(2018, 3, 31))  # shared follower: <f .../> no text
+    assert c.value == Decimal("43") and c.raw_cell_type == "formula-numeric-cache"
+    assert c.source_formula is None
+    nc = ext.get("NoCache", date(2017, 3, 31))  # shared formula, no cached <v>
+    assert nc.value is None and nc.is_missing and not nc.is_type_error
+    assert nc.raw_cell_type == "formula-no-cache"
+    assert nc.reason_code == "FORMULA_WITHOUT_CACHED_VALUE"
+    tc = ext.get("TextCache", date(2017, 3, 31))  # shared formula, text cache
+    assert tc.value is None and tc.is_type_error
+    assert tc.raw_cell_type == "formula-nonnumeric-cache"
+    assert tc.raw_source_value == "oops" and tc.reason_code == NON_NUMERIC_VALUE
+    o = ext.get("Ordinary", date(2017, 3, 31))  # ordinary formula unchanged
+    assert o.value == Decimal("9") and o.source_formula == "B2+1"
+    assert o.raw_cell_type == "formula-numeric-cache"
+
+
+# C3 — unknown heading-styled sections terminate financial blocks
+def test_c3_unknown_sections_excluded(tmp_path):
+    rows = annual_rows()
+    rows = rows.replace(_label_cell("A1", "PROFIT & LOSS"), _bold_label("A1", "PROFIT & LOSS"))
+    tail = "".join([
+        _row_xml(90, [_bold_label("A90", "PRICE:")]),
+        _row_xml(91, [_label_cell("A91", "Price"), _num_cell("B91", "76.5"), _num_cell("C91", "386.1")]),
+        _row_xml(92, [_bold_label("A92", "DERIVED:")]),
+        _row_xml(93, [_label_cell("A93", "Adjusted Equity Shares in Cr"), _num_cell("B93", "183")]),
+    ])
+    path = _custom_xlsx(tmp_path, rows + tail, styles_xml=BOLD_STYLES)
+    ext = extract_annual_workbook(path)
+    concepts = {o.concept for o in ext.observations}
+    assert "Price" not in concepts and "PRICE:" not in concepts
+    assert "DERIVED:" not in concepts and "Adjusted Equity Shares in Cr" not in concepts
+    assert ext.by_concept("Cash from Operating Activity")  # CF block intact
+
+
+def test_c3_unknown_section_between_blocks_still_finds_later_blocks(tmp_path):
+    rows = annual_rows().replace(_label_cell("A10", "BALANCE SHEET"), _bold_label("A10", "BALANCE SHEET"))
+    meta = _row_xml(9, [_bold_label("A9", "META")])
+    rows = rows.replace(_row_xml(30, [_label_cell("A30", "CASH FLOW:")]),
+                          meta + _row_xml(30, [_label_cell("A30", "CASH FLOW:")]))
+    path = _custom_xlsx(tmp_path, rows, styles_xml=BOLD_STYLES)
+    ext = extract_annual_workbook(path)
+    assert ext.by_concept("Cash from Operating Activity")
+    assert ext.by_concept("Total (liabilities side)")
+
+
+# C4 — Total predecessors must be exactly one each
+def test_c4_duplicate_other_liabilities_unresolved(tmp_path):
+    dup = _row_xml(16, [_label_cell("A16", "Other Liabilities"), _num_cell("B16", "10"), _num_cell("C16", "10")])
+    ext = extract_annual_workbook(write(tmp_path, annual_rows(bs_extra=dup)))
+    assert ext.by_concept("Total (liabilities side)") == ()
+    assert ext.by_concept("Total (assets side)") == ()
+    assert any(w.reason_code == AMBIGUOUS_LABEL for w in ext.warnings)
+
+
+def test_c4_duplicate_other_assets_unresolved(tmp_path):
+    dup = _row_xml(16, [_label_cell("A16", "Other Assets"), _num_cell("B16", "20"), _num_cell("C16", "20")])
+    ext = extract_annual_workbook(write(tmp_path, annual_rows(bs_extra=dup)))
+    assert ext.by_concept("Total (liabilities side)") == ()
+    assert ext.by_concept("Total (assets side)") == ()
+    assert any(w.reason_code == AMBIGUOUS_LABEL for w in ext.warnings)
+
+
+@pytest.mark.parametrize("bad_index", ["-1", "-2", "-99"])
+def test_c6_negative_shared_string_index_rejected(tmp_path, bad_index):
+    shared_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        "<si><t>only</t></si><si><t>last-string</t></si></sst>"
+    )
+    rows = annual_rows().replace('<c r="B3"><v>100</v></c>',
+                                   f'<c r="B3" t="s"><v>{bad_index}</v></c>')
+    with pytest.raises(Exception) as excinfo:
+        extract_annual_workbook(_custom_xlsx(tmp_path, rows, shared_strings_xml=shared_xml,
+                                             name=f"neg{bad_index}.xlsx"))
+    assert excinfo.value.code == "MALFORMED_WORKBOOK"
+    assert excinfo.value.__cause__ is not None
+    assert bad_index in str(excinfo.value)
+
+
+# C5/C6/C7/C8/C9 — package robustness
+@pytest.mark.parametrize("target", ["worksheets/sheet1.xml", "./worksheets/sheet1.xml",
+                                    "../xl/worksheets/sheet1.xml", "/xl/worksheets/sheet1.xml"])
+def test_c5_rel_target_resolution(tmp_path, target):
+    ext = extract_annual_workbook(_custom_xlsx(tmp_path, annual_rows(), rel_target=target))
+    assert ext.by_concept("Sales")
+
+
+def test_c6_invalid_shared_string_index_rejected(tmp_path):
+    shared_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        "<si><t>only</t></si></sst>"
+    )
+    rows = annual_rows().replace('<c r="B3"><v>100</v></c>', '<c r="B3" t="s"><v>99</v></c>')
+    with pytest.raises(Exception) as excinfo:
+        extract_annual_workbook(_custom_xlsx(tmp_path, rows, shared_strings_xml=shared_xml))
+    assert excinfo.value.code == "MALFORMED_WORKBOOK"
+    assert excinfo.value.__cause__ is not None
+
+
+def test_c7_date1904_rejected(tmp_path):
+    path = _custom_xlsx(tmp_path, annual_rows(), workbook_extra='<workbookPr date1904="1"/>')
+    with pytest.raises(Exception) as excinfo:
+        extract_annual_workbook(path)
+    assert excinfo.value.code == "UNSUPPORTED_DATE_SYSTEM"
+
+
+def test_c8_missing_sheet_part_wrapped(tmp_path):
+    path = _custom_xlsx(tmp_path, annual_rows(), omit_sheet=True)
+    with pytest.raises(Exception) as excinfo:
+        extract_annual_workbook(path)
+    assert excinfo.value.code == "MALFORMED_WORKBOOK"
+    assert isinstance(excinfo.value.__cause__, KeyError)
+
+
+def test_c8_malformed_xml_wrapped(tmp_path):
+    path = _custom_xlsx(tmp_path, "", sheet_xml_override="<worksheet><sheetData>")
+    with pytest.raises(Exception) as excinfo:
+        extract_annual_workbook(path)
+    assert excinfo.value.code == "MALFORMED_WORKBOOK"
+    assert excinfo.value.__cause__ is not None
+
+
+def test_c8_not_a_zip_wrapped(tmp_path):
+    path = tmp_path / "bad.xlsx"
+    path.write_bytes(b"not a zip package")
+    with pytest.raises(Exception) as excinfo:
+        extract_annual_workbook(path)
+    assert excinfo.value.code == "MALFORMED_WORKBOOK"
+    assert excinfo.value.__cause__ is not None
+
+
+def test_c9_duplicate_cell_coordinate_rejected(tmp_path):
+    rows = annual_rows().replace('<c r="C3"><v>101</v></c>',
+                                  '<c r="C3"><v>101</v></c><c r="C3"><v>999</v></c>')
+    with pytest.raises(Exception) as excinfo:
+        extract_annual_workbook(write(tmp_path, rows))
+    assert excinfo.value.code == "MALFORMED_WORKBOOK"
+    assert "C3" in str(excinfo.value)
