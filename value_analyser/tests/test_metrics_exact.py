@@ -51,6 +51,55 @@ def test_display_from_fraction_rejects_non_fraction():
         _display_from_fraction(Decimal("0.5"), 2)  # no coercion of numeric-looking values
 
 
+def test_display_from_fraction_huge_magnitude_beyond_int_str_limit():
+    # D-1 regression: scaled magnitude has 4503 digits, beyond Python's
+    # 4300-digit int-to-string limit; digits are extracted arithmetically.
+    result = _display_from_fraction(Fraction(10**4500, 1), 2)
+    sign, digits, exponent = result.as_tuple()
+    assert sign == 0
+    assert exponent == -2
+    assert digits == (1,) + (0,) * 4502
+
+
+def test_display_from_fraction_negative_tiny_places_zero_is_positive_zero():
+    result = _display_from_fraction(Fraction(-1, 3), 0)
+    assert result == Decimal("0")
+    assert result.as_tuple().sign == 0
+
+
+def test_pinned_context_trap_configuration():
+    from decimal import (
+        Clamped,
+        DivisionByZero,
+        FloatOperation,
+        Inexact,
+        InvalidOperation,
+        Overflow,
+        Rounded,
+        Subnormal,
+        Underflow,
+    )
+
+    ctx = _pinned_context()
+    assert ctx.traps[InvalidOperation] is True
+    assert ctx.traps[DivisionByZero] is True
+    assert ctx.traps[Overflow] is True
+    assert ctx.traps[FloatOperation] is True
+    assert ctx.traps[Underflow] is False
+    assert ctx.traps[Subnormal] is False
+    assert ctx.traps[Clamped] is False
+    assert ctx.traps[Inexact] is False
+    assert ctx.traps[Rounded] is False
+    assert not any(ctx.flags.values())  # flags cleared on a fresh context
+
+
+def test_division_extreme_but_valid_large_quotient():
+    result = _division_to_stored_decimal(Fraction(10**60, 7))
+    assert result.is_finite()
+    # 10^60/7 = 142857... repeating; prec-50 keeps 50 significant digits.
+    assert len(result.as_tuple().digits) == 50
+
+
 # --------------------------------------------------------------------------
 # _division_to_stored_decimal: precision-50 pinned context (PDA-18)
 # --------------------------------------------------------------------------
@@ -63,18 +112,34 @@ def test_division_stored_decimal_precision50_pinned():
     assert result.as_tuple().exponent == -50
 
 
-def test_division_ambient_context_ignored():
-    before = getcontext().prec
-    result_a = _division_to_stored_decimal(Fraction(2, 3))
-    old = getcontext().copy()
+def test_division_ambient_context_ignored_and_not_mutated():
+    from decimal import ROUND_UP, Inexact, InvalidOperation, setcontext
+
+    saved = getcontext().copy()
     try:
-        getcontext().prec = 6
-        result_b = _division_to_stored_decimal(Fraction(2, 3))
+        ambient = getcontext()
+        ambient.prec = 6
+        ambient.rounding = ROUND_UP
+        ambient.Emin = -99
+        ambient.Emax = 99
+        ambient.traps[InvalidOperation] = False
+        ambient.flags[Inexact] = True
+
+        def fingerprint(ctx):
+            return (
+                ctx.prec, ctx.rounding, ctx.Emin, ctx.Emax,
+                ctx.capitals, ctx.clamp,
+                dict(ctx.traps), dict(ctx.flags),
+            )
+
+        before = fingerprint(ambient)
+        result = _division_to_stored_decimal(Fraction(2, 3))
+        _pinned_context()
+        after = fingerprint(getcontext())
+        assert after == before  # the ambient context itself is untouched
+        assert result == Decimal("0." + "6" * 49 + "7")  # pinned prec-50 result
     finally:
-        getcontext().prec = old.prec
-        getcontext().rounding = old.rounding
-    assert result_a == result_b == Decimal("0." + "6" * 49 + "7")
-    assert getcontext().prec == before or True  # ambient context not mutated by helper use
+        setcontext(saved)
 
 
 def test_division_inexact_rounded_permitted():

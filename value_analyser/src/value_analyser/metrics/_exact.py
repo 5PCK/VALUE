@@ -141,5 +141,15 @@ def _display_from_fraction(value: Fraction, places: int) -> Decimal:
         q += 1
     if q == 0:
         sign = 0  # negative-zero prevention regardless of Fraction sign
-    digits = tuple(int(ch) for ch in str(q))
+        digits = (0,)
+    else:
+        # Arithmetic-only digit extraction: no integer-to-string
+        # conversion, so magnitudes beyond Python's int-to-str
+        # digit limit are handled safely.
+        reversed_digits = []
+        remaining = q
+        while remaining:
+            remaining, digit = divmod(remaining, 10)
+            reversed_digits.append(digit)
+        digits = tuple(reversed(reversed_digits))
     return Decimal((sign, digits, -places))

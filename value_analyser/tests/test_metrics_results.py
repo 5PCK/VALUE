@@ -5,7 +5,6 @@ PDA-17 (basis orthogonality), R-2 (cross-check trace field), and the
 corrected status/value separation (MD-VALUE §§3.8/10.3).
 """
 
-from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -190,7 +189,7 @@ def test_metric_result_basis_status_closed_set():
     with pytest.raises(ValueError):
         _valid_result(basis_verification_status="UNKNOWN")  # UNKNOWN is a basis, not a status
     with pytest.raises(ValueError):
-        _valid_result(basis_verification_status=None if False else "VERIFIED_BASIS")
+        _valid_result(basis_verification_status="VERIFIED_BASIS")
 
 
 # --------------------------------------------------------------------------
@@ -304,6 +303,99 @@ def test_screener_comparison_label_is_constant():
     assert sub.label == "Screener ROCE (comparison-only)"
     with pytest.raises(ValueError):
         ScreenerComparisonTrace(status=MetricStatus.VALID, label="ROCE")
+
+
+def test_metric_result_rejects_non_finite_values():
+    for bad in (Decimal("NaN"), Decimal("Infinity"), Decimal("-Infinity")):
+        with pytest.raises(ValueError):
+            _valid_result(value_unrounded=bad)
+        with pytest.raises(ValueError):
+            _valid_result(value_display=bad)
+
+
+def test_metric_result_rejects_bool_and_float_values():
+    with pytest.raises(TypeError):
+        _valid_result(value_unrounded=True)
+    with pytest.raises(TypeError):
+        _valid_result(value_display=1.5)
+
+
+def test_input_trace_rejects_non_finite_value():
+    with pytest.raises(ValueError):
+        _numeric_trace(value=Decimal("NaN"))
+    with pytest.raises(TypeError):
+        _numeric_trace(value=2.5)
+
+
+def test_formula_without_cached_value_requires_none_value():
+    trace = InputTrace(
+        concept="Sales", role="current", period_end=_PERIOD,
+        presence=InputPresence.FORMULA_WITHOUT_CACHED_VALUE, value=None,
+    )
+    assert trace.value is None
+    with pytest.raises(ValueError):
+        _numeric_trace(
+            presence=InputPresence.FORMULA_WITHOUT_CACHED_VALUE,
+            value=Decimal("1"),
+        )
+
+
+def test_ambiguous_and_duplicate_presence_require_evidence():
+    with pytest.raises(ValueError):
+        InputTrace(
+            concept="Sales", role="current", period_end=_PERIOD,
+            presence=InputPresence.DUPLICATE, value=None,
+        )
+    # A diagnostic reference alone satisfies the retention requirement.
+    trace = InputTrace(
+        concept="Sales", role="current", period_end=_PERIOD,
+        presence=InputPresence.AMBIGUOUS, value=None,
+        diagnostics=(_diag(),),
+    )
+    assert trace.presence is InputPresence.AMBIGUOUS
+    assert trace.diagnostics == (_diag(),) or len(trace.diagnostics) == 1
+
+
+def test_input_trace_rejects_empty_concept_and_role():
+    with pytest.raises(TypeError):
+        _numeric_trace(concept="")
+    with pytest.raises(TypeError):
+        _numeric_trace(role="")
+
+
+def test_result_collections_are_snapshotted_as_tuples():
+    reasons_list = ["RECONCILIATION_ROUNDING"]
+    result = _valid_result(
+        status=MetricStatus.VALID_WITH_WARNING,
+        reasons=reasons_list,
+        value_unrounded=Decimal("-0.395102"),
+        value_display=Decimal("-0.40"),
+    )
+    assert result.reasons == ("RECONCILIATION_ROUNDING",)
+    reasons_list.append("MISSING_INPUT")  # mutating the source must not leak in
+    assert result.reasons == ("RECONCILIATION_ROUNDING",)
+
+    inputs_list = [_numeric_trace()]
+    result2 = _valid_result(inputs=inputs_list)
+    inputs_list.clear()
+    assert len(result2.inputs) == 1
+
+
+def test_trace_collections_reject_strings():
+    with pytest.raises(TypeError):
+        _numeric_trace(diagnostics="not-a-diagnostic")
+    with pytest.raises(TypeError):
+        _numeric_trace(derived_from="nope")
+
+
+def test_screener_undefined_rejects_numeric_values():
+    with pytest.raises(ValueError):
+        ScreenerComparisonTrace(
+            status=MetricStatus.UNDEFINED,
+            reasons=(DIVISION_BY_ZERO,),
+            value_unrounded=Decimal("1"),
+            value_display=Decimal("1"),
+        )
 
 
 def test_screener_comparison_retained_on_insufficient_application_result():
