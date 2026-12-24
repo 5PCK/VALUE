@@ -689,6 +689,23 @@ def test_c4_duplicate_other_assets_unresolved(tmp_path):
     assert any(w.reason_code == AMBIGUOUS_LABEL for w in ext.warnings)
 
 
+@pytest.mark.parametrize("bad_index", ["-1", "-2", "-99"])
+def test_c6_negative_shared_string_index_rejected(tmp_path, bad_index):
+    shared_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        "<si><t>only</t></si><si><t>last-string</t></si></sst>"
+    )
+    rows = annual_rows().replace('<c r="B3"><v>100</v></c>',
+                                   f'<c r="B3" t="s"><v>{bad_index}</v></c>')
+    with pytest.raises(Exception) as excinfo:
+        extract_annual_workbook(_custom_xlsx(tmp_path, rows, shared_strings_xml=shared_xml,
+                                             name=f"neg{bad_index}.xlsx"))
+    assert excinfo.value.code == "MALFORMED_WORKBOOK"
+    assert excinfo.value.__cause__ is not None
+    assert bad_index in str(excinfo.value)
+
+
 # C5/C6/C7/C8/C9 — package robustness
 @pytest.mark.parametrize("target", ["worksheets/sheet1.xml", "./worksheets/sheet1.xml",
                                     "../xl/worksheets/sheet1.xml", "/xl/worksheets/sheet1.xml"])
