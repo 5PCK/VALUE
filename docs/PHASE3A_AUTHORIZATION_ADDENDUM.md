@@ -2,9 +2,10 @@
 
 **Status:** CORRECTED — AWAITING FINAL USER APPROVAL. This addendum is a documentation/specification
 artifact only. It does **not** authorise implementation. Phase 3a begins only on separate
-explicit user approval of this addendum. Proposed decisions U-A (V1 k=12) and U-B (order-scoped
-`Total` aliases) are recorded in §11 as *proposed*, pending final user approval; they are not
-implementation authorization.
+explicit user approval of this addendum. Decisions **U-A (V1 k=12)** and **U-B (order-scoped
+`Total` aliases) are APPROVED by the user** (recorded in §11); these approvals do not constitute
+implementation authorization, and Phase 3a remains UNAUTHORIZED pending separate explicit
+authorization.
 **Date:** 2026-12-24 · **Scope decision:** Option A — Strict Annual-Only MVP (user-selected).
 **Companion documents:** `docs/METRIC_DICTIONARY.md` (MD-VALUE v1.2, FROZEN — unmodified by
 this addendum), `docs/DECISION_LOG.md` (unmodified by this addendum).
@@ -125,10 +126,12 @@ Note on the two `Total` rows (workbook rows 61 and 66): both normalise to `total
 BALANCE SHEET block they are disambiguated **by documented order** (first = liabilities side,
 second = assets side), assigned only if the expected predecessor labels (`other liabilities`,
 `other assets`) are present in that order. If the order/predecessors cannot be established,
-both totals are treated as ambiguous-missing per §3.4 — never guessed. **Proposed decision U-B
-(§11, pending final user approval):** adopt this order-scoped alias. It is the only positional
-rule in Phase 3a, forced by the source format; the alternative — treating both totals as missing —
-would make V3 permanently NOT_EVALUABLE on the reference workbook.
+both totals are treated as ambiguous-missing per §3.4 — never guessed. **Approved decision U-B (user-approved, §11):**
+first `Total`, following `Other Liabilities` → `Total (liabilities side)`; second `Total`, following
+`Other Assets` → `Total (assets side)`; both require the documented predecessor labels in order,
+else both are ambiguous-missing. It is the only positional rule in Phase 3a, forced by the source
+format; the alternative — treating both totals as missing — would make V3 permanently
+NOT_EVALUABLE on the reference workbook.
 
 `Face Value` in the META block is **not** the V5 input; V5 uses `Face value` inside the
 BALANCE SHEET block (scope-restricted lookup). META values are recorded in the import log only.
@@ -273,9 +276,9 @@ reference workbook's stored share counts happen to land on coarser residues — 
 §6.C derivation computes it from 8 stored values. Each carries up to u/2 rounding error, and
 those errors propagate into the derived value. Counting it as 1 would understate the possible
 accumulated rounding by more than half and could false-flag MISMATCH on a correctly assembled
-future workbook. k = 12 is the honest count under §10.4.4's own definition. *(Proposed decision
-U-A in §11 — derived, not invented; recorded as proposed pending final user approval, not as
-implementation authorization.)*
+future workbook. k = 12 is the honest count under §10.4.4's own definition. *(Approved decision
+U-A in §11 — derived, not invented; user-approved k=12, k=5 rejected; not implementation
+authorization.)*
 
 **Why these bounds cannot hide a material error:** the largest bound is ₹0.06 cr (V1) against
 identity magnitudes of ₹10³–10⁴ cr — roughly 0.001% or less. A genuine misstatement, swapped
@@ -483,8 +486,8 @@ be "fixed" by editing the frozen file (that would break the PDA-2 hash).
 
 | # | Item | Status |
 |---|---|---|
-| U-A | V1 k = 12 (derived Operating Profit counted by its 8 components). Derived from §10.4.4's definition, but it is the one tolerance number the frozen text does not state outright. | **PROPOSED DECISION — pending final user approval:** adopt **k=12** (recommended). Alternative k=5 (derived OP counted as 1) risks false MISMATCH on future workbooks; direct it explicitly if preferred. Recording here is *not* implementation authorization. |
-| U-B | Order-scoped alias for the two BALANCE SHEET `Total` rows (§3.2). Alternative: both totals missing ⇒ V3 permanently NOT_EVALUABLE on this format. | **PROPOSED DECISION — pending final user approval:** adopt the **order-scoped alias** (recommended). Direct the alternative (both totals missing) explicitly if preferred. Recording here is *not* implementation authorization. |
+| U-A | V1 k = 12 (derived Operating Profit counted by its 8 components). Derived from §10.4.4's definition, but it is the one tolerance number the frozen text does not state outright. | **APPROVED by user:** **k = 12**, V1 rounding bound **₹0.06 crore**; the k=5 alternative (derived OP counted as 1) is **rejected**. Recording here is *not* implementation authorization. |
+| U-B | Order-scoped alias for the two BALANCE SHEET `Total` rows (§3.2): first `Total` following `Other Liabilities` → `Total (liabilities side)`; second `Total` following `Other Assets` → `Total (assets side)`. Alternative (both totals missing) would make V3 permanently NOT_EVALUABLE on this format and is rejected. | **APPROVED by user:** adopt the **order-scoped aliases above**, with safeguards — both predecessor labels and their expected order must be established; if the expected structure cannot be established, both totals are ambiguous-missing; never guess or use fuzzy matching. Recording here is *not* implementation authorization. |
 | U-C | None further known. All other F-2/F-3/F-6/F-8 items are fully specified above; no value in §5 was guessed — every k is counted from the identity's stored components (§5), and u values come from PDA-4 / the workbook's uniform 2dp ₹cr storage (verified: 0 of 280 monetary cells exceed 2dp). | — |
 
 ## 12. Exact proposed authorization statement (for user review)
@@ -509,6 +512,7 @@ decisions); final consistency corrections (§3.1 two-stage annual-period error c
 `UNSUPPORTED_YEAR_END` vs `PERIOD_STRUCTURE_MISMATCH`; §3.3 cell-value table aligned with
 formula-cell rules — formula without cached value is missing, not `TYPE_ERROR`); audit-provenance
 clarification (§3.4 nonnumeric ≠ blank; §6 observation-level provenance persisted per row);
-idempotency/versioning clarification (§6 dataset-version identity incl. importer version).
+idempotency/versioning clarification (§6 dataset-version identity incl. importer version);
+U-A (k=12) and U-B (order-scoped `Total` aliases) **APPROVED by the user** and recorded in §11.
 Awaiting final
 user approval and separate explicit authorisation. Phase 3a remains UNAUTHORISED.*
