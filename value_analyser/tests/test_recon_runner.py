@@ -42,6 +42,22 @@ def test_duplicate_key_raises():
     e2=WorkbookExtraction(workbook_path="x",workbook_sha256="0"*64,sheet_name="Data Sheet",periods=(P,),observations=tuple(o),warnings=(),blocks=())
     with pytest.raises(ValueError): run_all_reconciliations(e2)
 
+def test_v3_aggregate_identity_is_runner_objects():
+    r = run_all_reconciliations(ext([P]))
+    agg = r[6]
+    assert isinstance(agg, V3Aggregate)
+    assert agg.components[0] is r[3]  # V3a exact object
+    assert agg.components[1] is r[4]  # V3b exact object
+    assert agg.components[2] is r[5]  # V3c exact object
+
+def test_v3_aggregate_identity_each_period():
+    r = run_all_reconciliations(ext([P, P2]))
+    for base in (0, 8):
+        agg = r[base + 6]
+        assert agg.components[0] is r[base + 3]
+        assert agg.components[1] is r[base + 4]
+        assert agg.components[2] is r[base + 5]
+
 def test_check_independence_not_evaluable_does_not_short_circuit():
     e=ext([P]); o=[x for x in e.observations if x.concept!="Tax"]
     e2=WorkbookExtraction(workbook_path="x",workbook_sha256="0"*64,sheet_name="Data Sheet",periods=(P,),observations=tuple(o),warnings=(),blocks=())
