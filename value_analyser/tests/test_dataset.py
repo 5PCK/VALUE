@@ -473,3 +473,41 @@ def test_c3_pre_registered_exact_hash_returns_bundle():
     bundle = pre_registered_assertion(NALCO_HASH)
     assert bundle is not None
     assert bundle.assertion_provenance == PRE_REGISTERED_PROVENANCE
+
+
+# --- C5-C6 final type-safety corrections ------------------------------------------
+
+
+class _FakeDictionaryVersion:
+    """Non-string whose equality claims to equal "MD-VALUE v1.2"."""
+
+    def __eq__(self, other):
+        return other == "MD-VALUE v1.2"
+
+    def __repr__(self):
+        return "<FakeDictionaryVersion>"
+
+
+class _EvilStr(str):
+    """str subclass whose overridden equality claims to match any hash."""
+
+    def __eq__(self, other):
+        return True
+
+    def __hash__(self):
+        return super().__hash__()
+
+
+def test_c5_fake_dictionary_version_rejected():
+    fake = _FakeDictionaryVersion()
+    assert fake == "MD-VALUE v1.2"  # sanity: custom equality returns True
+    with pytest.raises(DatasetValidationError):
+        make(dictionary_version=fake)
+
+
+def test_c6_str_subclass_equality_trick_returns_none():
+    evil = _EvilStr("not-the-nalco-hash")
+    assert evil == NALCO_HASH  # sanity: overridden equality claims a match
+    assert pre_registered_assertion(evil) is None
+    # Exact text in a subclass is also not an ordinary string: rejected too.
+    assert pre_registered_assertion(_EvilStr(NALCO_HASH)) is None
