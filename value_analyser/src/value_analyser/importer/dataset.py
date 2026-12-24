@@ -37,7 +37,7 @@ PRE_REGISTERED_PROVENANCE = "PRE_REGISTERED:D-7+ADDENDUM-3.7"
 
 _FROZEN_DICTIONARY_VERSION = "MD-VALUE v1.2"
 _CONFIRMED_UNIT = "INR_CRORE"
-_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_SHA256_RE = re.compile(r"[0-9a-f]{64}")
 
 _NALCO_WORKBOOK_SHA256 = (
     "2691ce5ccc4c7d0885a388c78f6d9e623dda8cf96760512933c7b748ea538922"
@@ -84,7 +84,7 @@ class DatasetValidationError(ValueError):
 
 
 def _require_sha256(field_name: str, value: object) -> str:
-    if not isinstance(value, str) or _SHA256_RE.match(value) is None:
+    if not isinstance(value, str) or _SHA256_RE.fullmatch(value) is None:
         raise DatasetValidationError(
             f"INVALID_{field_name.upper()}",
             f"{field_name} must be exactly 64 lowercase hexadecimal "
@@ -129,7 +129,10 @@ class DatasetAssertions:
                 raise DatasetValidationError(
                     "INVALID_TYPE", f"{name} must be a string"
                 )
-        if self.asserted_unit is not None and self.asserted_unit != _CONFIRMED_UNIT:
+        if self.asserted_unit is not None and (
+            not isinstance(self.asserted_unit, str)
+            or self.asserted_unit != _CONFIRMED_UNIT
+        ):
             raise DatasetValidationError(
                 "INVALID_UNIT",
                 f"asserted_unit must be None (unconfirmed) or "
@@ -217,7 +220,10 @@ class DatasetVersion:
                 f"zero UTC offset, got {ts!r}",
             )
         # V7 — unit: None (unconfirmed) or INR_CRORE only; None never ACCEPTED (U2).
-        if self.asserted_unit is not None and self.asserted_unit != _CONFIRMED_UNIT:
+        if self.asserted_unit is not None and (
+            not isinstance(self.asserted_unit, str)
+            or self.asserted_unit != _CONFIRMED_UNIT
+        ):
             raise DatasetValidationError(
                 "INVALID_UNIT",
                 f"asserted_unit must be None (unconfirmed) or "
@@ -283,7 +289,7 @@ def pre_registered_assertion(workbook_sha256: str) -> DatasetAssertions | None:
     per D-7 / §3.7 for this exact workbook only. Returns ``None`` for
     any other hash — assertions are never inferred for other files.
     """
-    if workbook_sha256 != _NALCO_WORKBOOK_SHA256:
+    if not isinstance(workbook_sha256, str) or workbook_sha256 != _NALCO_WORKBOOK_SHA256:
         return None
     return DatasetAssertions(
         statement_basis=StatementBasis.STANDALONE,
