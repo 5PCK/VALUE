@@ -13,6 +13,28 @@ if TYPE_CHECKING:
     from value_analyser.importer.labels import BlockIdentification, LabelResolution
     from value_analyser.importer.workbook_reader import WorkbookExtraction
 
+from value_analyser.importer.workbook_reader import CellObservation as _CellObservation
+from value_analyser.importer.workbook_reader import ReaderWarning as _ReaderWarning
+from value_analyser.importer.labels import LabelWarning as _LabelWarning
+
+
+def _require_tuple(value, elem_type, name):
+    if isinstance(value, (str, bytes)) or not isinstance(value, (tuple, list)):
+        raise TypeError(f"{name} must be a tuple or list, got {type(value).__name__}")
+    items = tuple(value)
+    for item in items:
+        if not isinstance(item, elem_type):
+            raise TypeError(f"{name} elements must be {elem_type.__name__}, got {type(item).__name__}")
+    return items
+
+
+def _finite_decimal(value, name):
+    if isinstance(value, bool) or not isinstance(value, Decimal):
+        raise TypeError(f"{name} must be Decimal, got {type(value).__name__}")
+    if not value.is_finite():
+        raise ValueError(f"{name} must be finite, got {value!r}")
+    return value
+
 
 class ReconOutcome(StrEnum):
     PASS = "PASS"
@@ -53,8 +75,15 @@ class ReconInput:
     derived_from: tuple["ReconInput", ...] = ()
 
     def __post_init__(self) -> None:
-        if self.sign not in (-1, 1):
+        if isinstance(self.sign, bool) or self.sign not in (-1, 1):
             raise ValueError(f"ReconInput.sign must be -1 or +1, got {self.sign!r}")
+        if not isinstance(self.observation, (_CellObservation, type(None))):
+            raise TypeError(f"ReconInput.observation must be CellObservation or None, got {type(self.observation).__name__}")
+        if not isinstance(self.status, InputStatus):
+            raise TypeError(f"ReconInput.status must be InputStatus, got {type(self.status).__name__}")
+        if self.diagnostic is not None and not isinstance(self.diagnostic, SourceDiagnostic):
+            raise TypeError("ReconInput.diagnostic must be SourceDiagnostic or None")
+        object.__setattr__(self, "derived_from", _require_tuple(self.derived_from, ReconInput, "derived_from"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,12 +101,31 @@ class ReconciliationResult:
     inputs: tuple[ReconInput, ...]
 
     def __post_init__(self) -> None:
+        if not isinstance(self.outcome, ReconOutcome):
+            raise TypeError(f"ReconciliationResult.outcome must be ReconOutcome, got {type(self.outcome).__name__}")
+        if isinstance(self.k, bool) or not isinstance(self.k, int) or self.k <= 0:
+            raise ValueError(f"ReconciliationResult.k must be a positive int, got {self.k!r}")
+        _finite_decimal(self.u, "u")
+        if self.u <= 0:
+            raise ValueError("ReconciliationResult.u must be positive")
+        object.__setattr__(self, "inputs", _require_tuple(self.inputs, ReconInput, "inputs"))
         if self.outcome is ReconOutcome.NOT_EVALUABLE:
             if self.diff is not None or self.bound is not None:
                 raise ValueError("NOT_EVALUABLE result must have diff and bound None")
         else:
             if self.diff is None or self.bound is None:
                 raise ValueError("evaluated result must have diff and bound")
+            _finite_decimal(self.diff, "diff")
+            _finite_decimal(self.bound, "bound")
+            if self.bound < 0:
+                raise ValueError("ReconciliationResult.bound must be >= 0")
+            ad = abs(self.diff)
+            if self.outcome is ReconOutcome.PASS and self.diff != 0:
+                raise ValueError("PASS result must have zero diff")
+            if self.outcome is ReconOutcome.ROUNDING and not (0 < ad <= self.bound):
+                raise ValueError("ROUNDING result must have 0 < |diff| <= bound")
+            if self.outcome is ReconOutcome.MISMATCH and not (ad > self.bound):
+                raise ValueError("MISMATCH result must have |diff| > bound")
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +136,9 @@ class V3Aggregate:
     components: tuple[ReconciliationResult, ReconciliationResult, ReconciliationResult]
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "components", _require_tuple(self.components, ReconciliationResult, "components"))
+        if not isinstance(self.outcome, ReconOutcome):
+            raise TypeError(f"V3Aggregate.outcome must be ReconOutcome, got {type(self.outcome).__name__}")
         if len(self.components) != 3:
             raise ValueError("V3Aggregate requires exactly 3 components (V3a, V3b, V3c)")
         expected = ("V3a", "V3b", "V3c")
@@ -111,12 +162,41 @@ class SourceDiagnostic:
     row: int | None
     reference: object
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.reference, (_ReaderWarning, _LabelWarning)):
+            raise TypeError(
+                f"SourceDiagnostic.reference must be ReaderWarning or LabelWarning, got {type(self.reference).__name__}"
+            )
+        if self.source not in ("reader", "labels"):
+            raise ValueError(f"SourceDiagnostic.source must be 'reader' or 'labels', got {self.source!r}")
+        if self.period_end is not None and not isinstance(self.period_end, date):
+            raise TypeError("SourceDiagnostic.period_end must be date or None")
+        if self.row is not None and (isinstance(self.row, bool) or not isinstance(self.row, int)):
+            raise TypeError("SourceDiagnostic.row must be int or None")
+
 
 @dataclass(frozen=True, slots=True)
 class AmbiguousBlockFact:
     heading: str
     first_row: int
     repeat_rows: tuple[int, ...]
+
+    def __post_init__(self) -> None:
+        rows = _require_tuple(self.repeat_rows, int, "repeat_rows")
+        for r in rows:
+            if isinstance(r, bool):
+                raise TypeError("AmbiguousBlockFact.repeat_rows must contain int, not bool")
+        object.__setattr__(self, "repeat_rows", rows)
+
+
+def _make_v3_aggregate(v3a, v3b, v3c) -> "V3Aggregate":
+    """Internal helper: build V3Aggregate from exactly three existing results."""
+    for name, comp in (("v3a", v3a), ("v3b", v3b), ("v3c", v3c)):
+        if not isinstance(comp, ReconciliationResult):
+            raise TypeError(f"{name} must be ReconciliationResult, got {type(comp).__name__}")
+    outcome = _worst((v3a.outcome, v3b.outcome, v3c.outcome))
+    return V3Aggregate(period_end=v3a.period_end, period_concept=v3a.period_concept,
+                       outcome=outcome, components=(v3a, v3b, v3c))
 
 
 def _diag_sort_key(d: SourceDiagnostic):
@@ -136,8 +216,10 @@ class DiagnosticIndex:
     ambiguous_blocks: tuple[AmbiguousBlockFact, ...] = ()
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "diagnostics", tuple(sorted(self.diagnostics, key=_diag_sort_key)))
-        object.__setattr__(self, "ambiguous_blocks", tuple(sorted(self.ambiguous_blocks, key=lambda f: f.heading)))
+        diags = _require_tuple(self.diagnostics, SourceDiagnostic, "diagnostics")
+        facts = _require_tuple(self.ambiguous_blocks, AmbiguousBlockFact, "ambiguous_blocks")
+        object.__setattr__(self, "diagnostics", tuple(sorted(diags, key=_diag_sort_key)))
+        object.__setattr__(self, "ambiguous_blocks", tuple(sorted(facts, key=lambda f: f.heading)))
 
     @classmethod
     def from_reader(cls, extraction: "WorkbookExtraction") -> "DiagnosticIndex":
